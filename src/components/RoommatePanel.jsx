@@ -18,7 +18,7 @@ export default function RoommatePanel({
     upiId: '',
   });
 
-  const startEditing = (idx, roommate) => {
+  const startEditing = (roommate) => {
     setEditingId(roommate.id);
     setEditingData({ ...roommate });
   };
@@ -228,7 +228,7 @@ export default function RoommatePanel({
                     </div>
                   ) : (
                     <div
-                      onClick={() => startEditing(idx, roommate)}
+                      onClick={() => startEditing(roommate)}
                       className="cursor-pointer"
                     >
                       <div className="flex items-center justify-between">
@@ -264,7 +264,7 @@ export default function RoommatePanel({
 
                         <button onClick={(e) => {
                           e.stopPropagation();
-                          removeRoommate(idx);
+                          removeRoommate(roommate.id);
                         }} className="px-4">
                           <TrashIcon
                             className="h-5 w-5 text-red-600"

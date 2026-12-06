@@ -1,246 +1,386 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import Header from './components/Header';
 import Tabs from './components/Tabs';
 import RoommatePanel from './components/RoommatePanel';
 import ExpensePanel from './components/ExpensePanel';
 import DetailedPanel from './components/DetailedPanel';
 import ConfirmDialog from './components/ConfirmDialog';
+import SessionBar from './components/SessionBar';
 import { buildSummary } from './utils/expenseLogic';
-import { useSwipeable } from "react-swipeable";
+import { useSwipeable } from 'react-swipeable';
 import Payment from './components/Payment';
 import Footer from './components/Footer';
+import { getAnonymousUser } from './lib/auth';
+import {
+  createSharedSession,
+  getMySessions,
+  getSharedSession,
+  joinSharedSession,
+} from './services/sessionService';
+import {
+  getRoommates,
+  addRoommate as saveRoommate,
+  updateRoommate as saveRoommateUpdate,
+  deleteRoommate as removeRoommateFromDb,
+} from './services/roommateService';
+import {
+  getExpenses,
+  addExpense as saveExpense,
+  updateExpense as saveExpenseUpdate,
+  deleteExpense as removeExpenseFromDb,
+} from './services/expenseService';
 
-const defaultRoommates = [];
-
-const createRoommate = (
-  name,
-  mobile = '',
-  upiId = ''
-) => ({
-  id: Date.now().toString() +
-      Math.random()
-        .toString(36)
-        .substring(2, 9),
+const createRoommate = (name, mobile = '', upiId = '') => ({
+  id: crypto.randomUUID(),
   name,
   mobile,
   upiId,
 });
 
-function readStoredArray(key, fallback) {
-  try {
-    const saved = localStorage.getItem(key);
-    if (!saved) return fallback;
-    const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : fallback;
-  } catch {
-    return fallback;
+let initialSessionPromise = null;
+
+function resolveInitialSessionId() {
+  if (!initialSessionPromise) {
+    initialSessionPromise = (async () => {
+      await getAnonymousUser();
+
+      const url = new URL(window.location.href);
+      const inviteToken = url.searchParams.get('invite');
+
+      if (inviteToken) {
+        const joinedSessionId = await joinSharedSession(inviteToken);
+        url.searchParams.delete('invite');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        localStorage.setItem('activeSessionId', joinedSessionId);
+        return joinedSessionId;
+      }
+
+      const storedSessionId = localStorage.getItem('activeSessionId');
+      if (storedSessionId) {
+        try {
+          await getSharedSession(storedSessionId);
+          return storedSessionId;
+        } catch {
+          localStorage.removeItem('activeSessionId');
+        }
+      }
+
+      const mySessions = await getMySessions();
+      if (mySessions.length) {
+        localStorage.setItem('activeSessionId', mySessions[0].id);
+        return mySessions[0].id;
+      }
+
+      const created = await createSharedSession('My Expenses');
+      localStorage.setItem('activeSessionId', created.session_id);
+      return created.session_id;
+    })().catch((error) => {
+      initialSessionPromise = null;
+      throw error;
+    });
   }
+
+  return initialSessionPromise;
 }
 
 function App() {
-  const [roommates, setRoommates] = useState(() => readStoredArray('splitwise_roommates', defaultRoommates));
-  const [expenses, setExpenses] = useState(() => readStoredArray('splitwise_expenses', []));
-  // const [roommateInput, setRoommateInput] = useState('');
-  const [roommateInput, setRoommateInput] = useState({
-    name: '',
-    mobile: '',
-    upiId: '',
-  });
+  const [session, setSession] = useState(null);
+  const [roommates, setRoommates] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [appError, setAppError] = useState('');
+
+  const [roommateInput, setRoommateInput] = useState({ name: '', mobile: '', upiId: '' });
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
   const [expenseDate, setExpenseDate] = useState('');
   const [paidBy, setPaidBy] = useState('');
   const [activeTab, setActiveTab] = useState('names');
-  const tabOrder = [ 'names','split', 'detailed', 'payment'];
   const [showTransactions, setShowTransactions] = useState(false);
   const [confirm, setConfirm] = useState(null);
-  const [editIndex, setEditIndex] = useState(null);
+  const [editingExpenseId, setEditingExpenseId] = useState(null);
+  const tabOrder = ['names', 'split', 'detailed', 'payment'];
 
-  useEffect(() => {
-    localStorage.setItem('splitwise_roommates', JSON.stringify(roommates));
-  }, [roommates]);
-
-  useEffect(() => {
-    localStorage.setItem('splitwise_expenses', JSON.stringify(expenses));
-  }, [expenses]);
-
-  useEffect(() => {
-    if (
-      roommates.length &&
-      !roommates.some((r) => r.id === paidBy)
-    ) {
-      setPaidBy(roommates[0]?.id);
-    }
-  }, [roommates, paidBy]);
-
-  const splitSelected = useMemo(() => {
-    return roommates.map((roommate) => ({
-      id: roommate.id,
-      checked: true,
-    }));
-  }, [roommates]);
-
-  const [splitAmong, setSplitAmong] = useState(splitSelected);
-
-  useEffect(() => {
-    setSplitAmong(
-      roommates.map((roommate) => ({
-        id: roommate.id,
-        name: roommate.name,
-        checked: true,
-      }))
+  const loadSessionData = useCallback(async (sessionId) => {
+    const [roommateRows, expenseRows] = await Promise.all([
+      getRoommates(sessionId),
+      getExpenses(sessionId),
+    ]);
+    setRoommates(roommateRows);
+    setExpenses(expenseRows);
+    setPaidBy((current) =>
+      roommateRows.some((r) => r.id === current) ? current : (roommateRows[0]?.id || '')
     );
+  }, []);
+
+  const activateSession = useCallback(async (sessionId) => {
+    const selectedSession = await getSharedSession(sessionId);
+    localStorage.setItem('activeSessionId', selectedSession.id);
+    setSession(selectedSession);
+    await loadSessionData(selectedSession.id);
+    return selectedSession;
+  }, [loadSessionData]);
+  
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const initialize = async () => {
+      setLoading(true);
+      setAppError('');
+      try {
+        const sessionId = await resolveInitialSessionId();
+        if (!cancelled) await activateSession(sessionId);
+      } catch (error) {
+        console.error('App initialization failed:', error);
+        if (!cancelled) setAppError(error.message || 'Unable to load your shared expenses.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    initialize();
+    return () => { cancelled = true; };
+  }, [activateSession]);
+
+  const refreshData = async () => {
+    if (!session) return;
+    setBusy(true);
+    setAppError('');
+    try {
+      await loadSessionData(session.id);
+    } catch (error) {
+      console.error(error);
+      setAppError(error.message || 'Refresh failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const [splitAmong, setSplitAmong] = useState([]);
+  useEffect(() => {
+    setSplitAmong(roommates.map((roommate) => ({
+      id: roommate.id,
+      name: roommate.name,
+      checked: true,
+    })));
   }, [roommates]);
 
-  const summary = useMemo(
-    () => buildSummary(roommates, expenses),
-    [roommates, expenses]
-  );
+  const summary = useMemo(() => buildSummary(roommates, expenses), [roommates, expenses]);
 
-  const addRoommate = () => {
-    if (!roommateInput.name.trim()) {
+  const addRoommate = async () => {
+    const name = roommateInput.name.trim();
+    if (!name) {
       setConfirm({ title: 'Name is required', message: 'Please enter a name for the roommate.', singleButton: true });
       return;
     }
-    const { name, mobile, upiId } = roommateInput;
-    if (!name) return;
-    if (roommates.some(r => r.name.toLowerCase() === name.toLowerCase())) {
+    if (roommates.some((r) => r.name.toLowerCase() === name.toLowerCase())) {
       setConfirm({ title: 'Roommate already exists', message: 'That name is already on the list.', singleButton: true });
       return;
     }
-    setRoommates([
-      ...roommates,
-      createRoommate(
-        name.trim(),
-        mobile,
-        upiId
-      ),
-    ]);
-    setRoommateInput({ name: '', mobile: '', upiId: '' });
+
+    setBusy(true);
+    try {
+      const roommate = createRoommate(name, roommateInput.mobile.trim(), roommateInput.upiId.trim());
+      await saveRoommate(session.id, roommate);
+      setRoommates((current) => [...current, roommate]);
+      setRoommateInput({ name: '', mobile: '', upiId: '' });
+    } catch (error) {
+      setAppError(error.message || 'Could not add roommate.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const removeRoommate = (idx) => {
-    const roommate = roommates[idx];
-
-    const hasExpenses =
-      expenses.some(
-        (expense) =>
-          expense.paidBy === roommate.id ||
-          expense.splitAmong.includes(
-            roommate.id
-          )
-      );
-
+  const removeRoommate = (roommateId) => {
+    const roommate = roommates.find((r) => r.id === roommateId);
+    if (!roommate) return;
+    const hasExpenses = expenses.some((expense) =>
+      expense.paidBy === roommate.id || expense.splitAmong.includes(roommate.id)
+    );
     if (hasExpenses) {
       setConfirm({
         title: `Cannot delete roommate '${roommate.name}'`,
-        message:
-           `'${roommate.name}' has associated expenses. Delete those expenses before removing the roommate.`,
+        message: `'${roommate.name}' has associated expenses. Delete those expenses before removing the roommate.`,
         singleButton: true,
       });
-
       return;
     }
-
     setConfirm({
       title: 'Remove roommate?',
       message: `Remove ${roommate.name}?`,
-      onYes: () => {
-        setRoommates(
-          roommates.filter(
-            (_, i) => i !== idx
-          )
-        );
-        setConfirm(null);
+      onYes: async () => {
+        try {
+          await removeRoommateFromDb(session.id, roommateId);
+          setRoommates((current) => current.filter((r) => r.id !== roommateId));
+        } catch (error) {
+          setAppError(error.message || 'Could not remove roommate.');
+        }
       },
     });
   };
 
   const clearAllNames = () => {
     setConfirm({
-      title: 'Delete all roommates?',
-      message: 'This will remove all roommates and all expenses.',
-      onYes: () => {
-        setExpenses([]);
-        setRoommates([]);
-        setConfirm(null);
+      title: 'Clear all people and expenses?',
+      message: 'This will delete all expenses first, then remove all people from this shared session.',
+      onYes: async () => {
+        setBusy(true);
+        try {
+          for (const expense of expenses) {
+            await removeExpenseFromDb(session.id, expense);
+          }
+          for (const roommate of roommates) {
+            await removeRoommateFromDb(session.id, roommate.id);
+          }
+          setExpenses([]);
+          setRoommates([]);
+          setEditingExpenseId(null);
+          resetExpenseForm();
+        } catch (error) {
+          setAppError(error.message || 'Could not clear the group.');
+          await refreshData();
+        } finally {
+          setBusy(false);
+        }
       },
     });
   };
 
-  const addExpense = () => {
-    const descValue = desc.trim();
-    const amountValue = amount.trim();
-    if (!descValue || !amountValue) return;
-    const parts = amountValue.split(/[,+]/).map((p) => p.trim()).filter(Boolean);
-    if (!parts.every((p) => /^\d+(\.\d+)?$/.test(p))) {
-      setConfirm({ title: 'Invalid amount', message: 'Use only numbers separated by commas or plus signs.' });
-      return;
-    }
-    const parsedAmount = parts.reduce((sum, p) => sum + parseFloat(p), 0);
-    const selected = splitAmong.filter((item) => item.checked).map((item) => item.id);
-    if (!selected.length) {
-      setConfirm({ title: 'Select someone to split with', message: 'Choose at least one roommate.' });
-      return;
-    }
-    const newExpense = { desc: descValue, amount: parsedAmount, paidBy, splitAmong: selected, date: expenseDate || null };
-    if (editIndex !== null) {
-      const updated = [...expenses];
-      updated[editIndex] = newExpense;
-      setExpenses(updated);
-      setEditIndex(null);
-    } else {
-      setExpenses([...expenses, newExpense]);
-    }
-    setDesc(''); setAmount(''); setExpenseDate(''); setPaidBy(roommates[0]?.id || '');
-    setSplitAmong(roommates.map((roommate) => ({ id: roommate.id, name: roommate.name, checked: true })));
+  const resetExpenseForm = () => {
+    setDesc('');
+    setAmount('');
+    setExpenseDate('');
+    setPaidBy(roommates[0]?.id || '');
+    setSplitAmong(roommates.map((roommate) => ({
+      id: roommate.id, name: roommate.name, checked: true,
+    })));
   };
 
-  const editExpense = (idx) => {
-    const item = expenses[idx];
-    setEditIndex(idx);
+  const addExpense = async () => {
+    const descValue = desc.trim();
+    const amountValue = amount.trim();
+    if (!descValue || !amountValue || !paidBy) return;
+
+    const parts = amountValue.split(/[,+]/).map((part) => part.trim()).filter(Boolean);
+    if (!parts.every((part) => /^\d+(\.\d+)?$/.test(part))) {
+      setConfirm({ title: 'Invalid amount', message: 'Use only numbers separated by commas or plus signs.', singleButton: true });
+      return;
+    }
+    const parsedAmount = parts.reduce((sum, part) => sum + parseFloat(part), 0);
+    const selected = splitAmong.filter((item) => item.checked).map((item) => item.id);
+    if (!selected.length) {
+      setConfirm({ title: 'Select someone to split with', message: 'Choose at least one roommate.', singleButton: true });
+      return;
+    }
+
+    const expenseData = {
+      desc: descValue,
+      amount: parsedAmount,
+      paidBy,
+      splitAmong: selected,
+      date: expenseDate || null,
+    };
+
+    setBusy(true);
+    try {
+      if (editingExpenseId) {
+        const currentExpense = expenses.find((expense) => expense.id === editingExpenseId);
+        if (!currentExpense) return;
+        await saveExpenseUpdate(session.id, { ...currentExpense, ...expenseData });
+      } else {
+        await saveExpense(session.id, expenseData);
+      }
+      await loadSessionData(session.id);
+      setEditingExpenseId(null);
+      resetExpenseForm();
+    } catch (error) {
+      console.error(error);
+      setAppError(error.message || 'Could not save expense. Refresh and try again.');
+      if (editingExpenseId) await loadSessionData(session.id).catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const editExpense = (expenseId) => {
+    const item = expenses.find((expense) => expense.id === expenseId);
+    if (!item) return;
+    setEditingExpenseId(expenseId);
     setDesc(item.desc);
     setAmount(String(item.amount));
     setExpenseDate(item.date || '');
     setPaidBy(item.paidBy);
-    setSplitAmong(roommates.map((roommate) => ({ id: roommate.id, name: roommate.name, checked: item.splitAmong.includes(roommate.id) })));
+    setSplitAmong(roommates.map((roommate) => ({
+      id: roommate.id,
+      name: roommate.name,
+      checked: item.splitAmong.includes(roommate.id),
+    })));
     setActiveTab('split');
   };
 
-  const deleteExpense = (idx) => {
+  const cancelExpenseEdit = () => {
+    setEditingExpenseId(null);
+    resetExpenseForm();
+  };
+
+  const deleteExpense = (expenseId) => {
+    const expense = expenses.find((item) => item.id === expenseId);
+    if (!expense) return;
     setConfirm({
       title: 'Delete expense?',
-      message: 'This action cannot be undone.',
-      onYes: () => {
-        setExpenses(expenses.filter((_, i) => i !== idx));
-        setConfirm(null);
+      message: `Delete "${expense.desc}"? This action cannot be undone.`,
+      onYes: async () => {
+        setBusy(true);
+        try {
+          await removeExpenseFromDb(session.id, expense);
+          setExpenses((current) => current.filter((item) => item.id !== expenseId));
+          if (editingExpenseId === expenseId) cancelExpenseEdit();
+        } catch (error) {
+          setAppError(error.message || 'Could not delete expense. Refresh and try again.');
+          await refreshData();
+        } finally {
+          setBusy(false);
+        }
       },
     });
   };
 
-  const updateRoommate = (
-    idx,
-    updatedRoommate
-  ) => {
-    setRoommates((prev) =>
-      prev.map((roommate) =>
-        roommate.id === idx
-          ? {
-            ...roommate,
-            ...updatedRoommate,
-          }
-          : roommate
-      )
-    );
+  const updateRoommate = async (roommateId, updatedRoommate) => {
+    try {
+      const saved = await saveRoommateUpdate(session.id, roommateId, updatedRoommate);
+      setRoommates((current) => current.map((roommate) =>
+        roommate.id === roommateId ? {
+          ...roommate,
+          name: saved.name,
+          mobile: saved.mobile || '',
+          upiId: saved.upi_id || '',
+        } : roommate
+      ));
+    } catch (error) {
+      setAppError(error.message || 'Could not update roommate.');
+    }
   };
 
   const deleteAllExpenses = () => {
     setConfirm({
       title: 'Delete all expenses?',
       message: 'This action cannot be undone.',
-      onYes: () => {
-        setExpenses([]);
-        setConfirm(null);
+      onYes: async () => {
+        setBusy(true);
+        try {
+          for (const expense of expenses) {
+            await removeExpenseFromDb(session.id, expense);
+          }
+          setExpenses([]);
+          if (editingExpenseId) cancelExpenseEdit();
+        } catch (error) {
+          setAppError(error.message || 'Could not delete all expenses.');
+          await refreshData();
+        } finally {
+          setBusy(false);
+        }
       },
     });
   };
@@ -249,35 +389,50 @@ function App() {
     onSwiped: ({ dir, deltaX, deltaY }) => {
       const horizontal = Math.abs(deltaX);
       const vertical = Math.abs(deltaY);
-
-      // Ignore normal scrolling
-      if (horizontal < 50) return;
-
-      // Require horizontal movement to dominate
-      if (horizontal < vertical * 3) return;
-
+      if (horizontal < 50 || horizontal < vertical * 3) return;
       const currentIndex = tabOrder.indexOf(activeTab);
-
-      if (dir === "Left" && currentIndex < tabOrder.length - 1) {
-        setActiveTab(tabOrder[currentIndex + 1]);
-      }
-
-      if (dir === "Right" && currentIndex > 0) {
-        setActiveTab(tabOrder[currentIndex - 1]);
-      }
+      if (dir === 'Left' && currentIndex < tabOrder.length - 1) setActiveTab(tabOrder[currentIndex + 1]);
+      if (dir === 'Right' && currentIndex > 0) setActiveTab(tabOrder[currentIndex - 1]);
     },
-
     preventScrollOnSwipe: false,
     trackTouch: true,
   });
+
+  if (loading) {
+    return <div className="min-h-screen grid place-items-center text-slate-600">Loading your shared expenses...</div>;
+  }
+
+  if (appError && !session) {
+    return (
+      <div className="min-h-screen grid place-items-center p-6">
+        <div className="max-w-lg rounded-2xl border bg-white p-6 shadow">
+          <h2 className="text-xl font-semibold">Unable to open Splitwise</h2>
+          <p className="mt-2 text-sm text-red-600">{appError}</p>
+          <button className="btn-primary mt-4" onClick={() => window.location.reload()}>Try again</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen text-slate-800" {...handlers}>
       <Header />
       <div className="mx-auto max-w-6xl px-4 pb-10 md:px-6 xl:px-0">
+        {session && (
+          <SessionBar
+            session={session}
+            busy={busy}
+            onRefresh={refreshData}
+          />
+        )}
+        {appError && (
+          <div className="my-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {appError}
+            <button className="ml-3 font-semibold underline" onClick={() => setAppError('')}>Dismiss</button>
+          </div>
+        )}
         <main>
           <Tabs activeTab={activeTab} onChange={setActiveTab} />
-
           <section>
             {activeTab === 'names' && (
               <RoommatePanel
@@ -290,7 +445,6 @@ function App() {
                 updateRoommate={updateRoommate}
               />
             )}
-
             {activeTab === 'split' && (
               <ExpensePanel
                 desc={desc}
@@ -305,22 +459,14 @@ function App() {
                 splitAmong={splitAmong}
                 setSplitAmong={setSplitAmong}
                 addExpense={addExpense}
-                editIndex={editIndex}
-                cancelEdit={() => {
-                  setEditIndex(null);
-                  setDesc('');
-                  setAmount('');
-                  setExpenseDate('');
-                  setPaidBy(roommates[0]?.id || '');
-                  setSplitAmong(roommates.map((roommate) => ({ id: roommate.id, name: roommate.name, checked: true })));
-                }}
+                editingExpenseId={editingExpenseId}
+                cancelEdit={cancelExpenseEdit}
                 expenses={expenses}
                 editExpense={editExpense}
                 deleteExpense={deleteExpense}
                 deleteAllExpenses={deleteAllExpenses}
               />
             )}
-
             {activeTab === 'detailed' && (
               <DetailedPanel
                 roommates={roommates}
@@ -329,7 +475,6 @@ function App() {
                 setShowTransactions={setShowTransactions}
               />
             )}
-
             {activeTab === 'payment' && <Payment summary={summary} roommates={roommates} setActiveTab={setActiveTab} />}
           </section>
         </main>
@@ -338,9 +483,10 @@ function App() {
       <ConfirmDialog
         confirm={confirm}
         onCancel={() => setConfirm(null)}
-        onConfirm={() => {
-          confirm?.onYes?.();
+        onConfirm={async () => {
+          const action = confirm?.onYes;
           setConfirm(null);
+          if (action) await action();
         }}
         showOnlyOkay={confirm?.singleButton}
       />
