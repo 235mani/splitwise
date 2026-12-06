@@ -29,6 +29,7 @@ import {
   updateExpense as saveExpenseUpdate,
   deleteExpense as removeExpenseFromDb,
 } from './services/expenseService';
+import { supabase } from './lib/supabase';
 
 const createRoommate = (name, mobile = '', upiId = '') => ({
   id: crypto.randomUUID(),
@@ -121,7 +122,68 @@ function App() {
     await loadSessionData(selectedSession.id);
     return selectedSession;
   }, [loadSessionData]);
-  
+
+  const isRealtimeEnabled =
+    import.meta.env.VITE_ENABLE_REALTIME_DB_SYNC === 'true';
+
+  useEffect(() => {
+    // Realtime disabled: rely on manual Refresh.
+    if (!isRealtimeEnabled || !session?.id) return;
+
+    let refreshTimer = null;
+    let active = true;
+
+    const scheduleRefresh = () => {
+      if (refreshTimer) {
+        window.clearTimeout(refreshTimer);
+      }
+
+      refreshTimer = window.setTimeout(() => {
+        if (!active) return;
+
+        loadSessionData(session.id).catch((error) => {
+          console.error('Realtime refresh failed:', error);
+        });
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`shared-session-${session.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'expenses',
+          filter: `session_id=eq.${session.id}`,
+        },
+        scheduleRefresh
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'roommates',
+          filter: `session_id=eq.${session.id}`,
+        },
+        scheduleRefresh
+      )
+      .subscribe((status) => {
+        console.log('Realtime status:', status);
+      });
+
+    return () => {
+      active = false;
+
+      if (refreshTimer) {
+        window.clearTimeout(refreshTimer);
+      }
+
+      supabase.removeChannel(channel);
+    };
+  }, [session?.id, loadSessionData, isRealtimeEnabled]);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +218,20 @@ function App() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleExpenseConflict = () => {
+    setConfirm({
+      title: 'Expense modified by someone else',
+      message:
+        'Another member has updated or deleted this expense. Click OK to refresh the latest data. You can then review the changes and try again.',
+      singleButton: true,
+      onYes: async () => {
+        await refreshData();
+        setEditingExpenseId(null);
+        resetExpenseForm();
+      },
+    });
   };
 
   const [splitAmong, setSplitAmong] = useState([]);
@@ -297,8 +373,12 @@ function App() {
       resetExpenseForm();
     } catch (error) {
       console.error(error);
-      setAppError(error.message || 'Could not save expense. Refresh and try again.');
-      if (editingExpenseId) await loadSessionData(session.id).catch(() => {});
+
+      if (error.message?.includes('EXPENSE_CONFLICT')) {
+        handleExpenseConflict();
+      } else {
+        setAppError(error.message || 'Could not save expense.');
+      }
     } finally {
       setBusy(false);
     }
@@ -338,8 +418,12 @@ function App() {
           setExpenses((current) => current.filter((item) => item.id !== expenseId));
           if (editingExpenseId === expenseId) cancelExpenseEdit();
         } catch (error) {
-          setAppError(error.message || 'Could not delete expense. Refresh and try again.');
-          await refreshData();
+          if (error.message?.includes('EXPENSE_CONFLICT')) {
+            handleExpenseConflict();
+          } else {
+            setAppError(error.message || 'Could not delete expense.');
+            await refreshData();
+          }
         } finally {
           setBusy(false);
         }
