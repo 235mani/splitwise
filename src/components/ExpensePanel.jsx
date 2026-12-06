@@ -39,7 +39,7 @@ export default function ExpensePanel({
   roommates,
   splitAmong, setSplitAmong,
   addExpense,
-  editIndex,
+  editingExpenseId,
   cancelEdit,
   expenses,
   editExpense,
@@ -166,9 +166,9 @@ export default function ExpensePanel({
             onClick={addExpense}
             className="btn-primary flex-1"
           >
-            {editIndex !== null ? 'Update' : 'Add'}
+            {editingExpenseId ? 'Update' : 'Add'}
           </button>
-          {editIndex !== null && (
+          {editingExpenseId && (
             <button
               onClick={cancelEdit}
               className="btn-secondary flex-1"
@@ -199,7 +199,7 @@ export default function ExpensePanel({
 
         <div className="space-y-3 flex-1 overflow-y-auto">
           {expenses.length ? (
-            expenses.map((e, i) => {
+            expenses.map((e) => {
               const payer = roommateMap[e.paidBy];
               const payerIdx = roommates.findIndex((r) => r.id === e.paidBy);
               const payerBg = getBadgeColor(
@@ -211,7 +211,7 @@ export default function ExpensePanel({
               return (
 
                 <div
-                  key={`${e.desc}-${i}`}
+                  key={e.id}
                   className="premium-card p-4 hover:shadow-soft-md transition-shadow"
                 >
                   <div className="flex items-start justify-between gap-3 mb-3">
@@ -225,14 +225,14 @@ export default function ExpensePanel({
 
                     <div className="flex gap-1">
                       <button
-                        onClick={() => editExpense(i)}
+                        onClick={() => editExpense(e.id)}
                         className="rounded-lg p-1.5 hover:bg-amber-50 transition text-amber-600"
                       >
                         <Edit2Icon className="h-5 w-5" />
                       </button>
 
                       <button
-                        onClick={() => deleteExpense(i)}
+                        onClick={() => deleteExpense(e.id)}
                         className="rounded-lg p-1.5 hover:bg-red-50 transition text-red-600"
                       >
                         <TrashIcon className="h-5 w-5" />
