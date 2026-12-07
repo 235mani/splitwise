@@ -13,11 +13,13 @@ import Footer from './components/Footer';
 import { getAnonymousUser } from './lib/auth';
 import {
   createSharedSession,
+  deleteSharedSession,
   getMySessions,
   getSharedSession,
   joinSharedSession,
   getOrCreatePersonalSession,
 } from './services/sessionService';
+import { createSessionExport, parseSessionImport } from './utils/sessionTransfer';
 import {
   getRoommates,
   addRoommate as saveRoommate,
@@ -106,6 +108,7 @@ function FullScreenLoader({ label }) {
 
 function App() {
   const [session, setSession] = useState(null);
+  const [currentUserId, setCurrentUserId] = useState('');
   const [availableSessions, setAvailableSessions] = useState([]);
   const [roommates, setRoommates] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -265,6 +268,8 @@ function App() {
       setAppError('');
       try {
         await runWithApiLoader(async () => {
+          const user = await getAnonymousUser();
+          if (!cancelled) setCurrentUserId(user.id);
           const sessionId = await resolveInitialSessionId();
           if (!cancelled) {
             await activateSession(sessionId, { setDefaultTab: true });
@@ -288,7 +293,24 @@ function App() {
     setBusy(true);
     setAppError('');
     try {
-      await loadSessionData(session.id);
+      const [sessions] = await Promise.all([
+        loadAvailableSessions(),
+        loadSessionData(session.id),
+      ]);
+      if (
+        session.session_type === 'shared' &&
+        !sessions.some((item) => item.id === session.id)
+      ) {
+        const personalSessionId =
+          sessions.find((item) => item.session_type === 'personal')?.id ||
+          await runWithApiLoader(() => getOrCreatePersonalSession());
+        await activateSession(personalSessionId, { setDefaultTab: true });
+        const url = new URL(window.location.href);
+        url.searchParams.delete('invite');
+        url.searchParams.delete('session');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        await loadAvailableSessions();
+      }
     } catch (error) {
       console.error(error);
       setAppError(error.message || 'Refresh failed.');
@@ -328,10 +350,7 @@ function App() {
     }
   };
 
-  const createNewSharedSession = async () => {
-    const title = window.prompt('Enter a name for your shared group:');
-    if (!title || !title.trim()) return;
-
+  const createNewSharedSession = async (title) => {
     setBusy(true);
     setAppError('');
     try {
@@ -346,11 +365,122 @@ function App() {
       url.searchParams.set('session', selected.id);
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
       await loadAvailableSessions();
+      return true;
     } catch (error) {
       setAppError(error.message || 'Could not create shared group.');
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+
+  const exportSessionData = () => {
+    const contents = JSON.stringify(createSessionExport(roommates, expenses), null, 2);
+    const blob = new Blob([contents], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeTitle = (session?.title || 'splitwise')
+      .trim()
+      .replace(/[^\w-]+/g, '-')
+      .replace(/^-|-$/g, '') || 'splitwise';
+    link.href = url;
+    link.download = `${safeTitle}-export.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  const importSessionFile = async (file) => {
+    let imported;
+    try {
+      imported = parseSessionImport(await file.text());
+    } catch (error) {
+      setAppError(error.message || 'Could not read the import file.');
+      return;
+    }
+
+    setConfirm({
+      title: 'Import people and expenses?',
+      message: `Import ${imported.people.length} people and ${imported.expenses.length} expenses into "${session.title}"? People with matching names will be reused. Expenses will be added without replacing existing data.`,
+      onYes: async () => {
+        setBusy(true);
+        let addedPeople = 0;
+        let addedExpenses = 0;
+        try {
+          const idsByName = new Map(
+            roommates.map((roommate) => [roommate.name.trim().toLocaleLowerCase(), roommate.id])
+          );
+          for (const person of imported.people) {
+            const key = person.name.trim().toLocaleLowerCase();
+            if (idsByName.has(key)) continue;
+            const saved = await runWithApiLoader(() =>
+              saveRoommate(session.id, createRoommate(person.name, person.mobile, person.upiId))
+            );
+            idsByName.set(key, saved.id);
+            addedPeople += 1;
+          }
+
+          for (const expense of imported.expenses) {
+            await runWithApiLoader(() => saveExpense(session.id, {
+              desc: expense.desc,
+              amount: expense.amount,
+              date: expense.date,
+              paidBy: idsByName.get(expense.paidBy.trim().toLocaleLowerCase()),
+              splitAmong: expense.splitAmong.map(
+                (name) => idsByName.get(name.trim().toLocaleLowerCase())
+              ),
+            }));
+            addedExpenses += 1;
+          }
+          await loadSessionData(session.id);
+          setConfirm({
+            title: 'Import complete',
+            message: `Added ${addedPeople} people and ${addedExpenses} expenses.`,
+            singleButton: true,
+          });
+        } catch (error) {
+          console.error('Import failed:', error);
+          setAppError(
+            `Import stopped after adding ${addedPeople} people and ${addedExpenses} expenses. Some data may already have been imported. ${error.message || ''}`
+          );
+          try {
+            await loadSessionData(session.id);
+          } catch (refreshError) {
+            console.error('Could not refresh after import failure:', refreshError);
+          }
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const requestDeleteSharedSession = () => {
+    if (session?.session_type !== 'shared' || session.created_by !== currentUserId) {
+      setAppError('Only the owner can delete this shared group.');
+      return;
+    }
+    setConfirm({
+      title: 'Delete shared group?',
+      message: `Permanently delete "${session.title}" and all its people and expenses? This cannot be undone.`,
+      onYes: async () => {
+        setBusy(true);
+        try {
+          const personalSessionId = await runWithApiLoader(() => getOrCreatePersonalSession());
+          await runWithApiLoader(() => deleteSharedSession(session.id));
+          await activateSession(personalSessionId, { setDefaultTab: true });
+          const url = new URL(window.location.href);
+          url.searchParams.delete('invite');
+          url.searchParams.delete('session');
+          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          await loadAvailableSessions();
+        } catch (error) {
+          console.error('Could not delete shared group:', error);
+          setAppError(error.message || 'Could not delete shared group.');
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
   const handleExpenseConflict = () => {
@@ -672,6 +802,10 @@ function App() {
             onRefresh={refreshData}
             onSwitchSession={switchSession}
             onCreateShared={createNewSharedSession}
+            onExport={exportSessionData}
+            onImport={importSessionFile}
+            onDelete={requestDeleteSharedSession}
+            isOwner={session.created_by === currentUserId}
           />
         )}
         {appError && (

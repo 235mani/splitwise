@@ -629,10 +629,14 @@ html.dark .workspace-icon-button:hover {
   background: #293449;
 }
 
+.workspace-action-label { display: none; }
+
 @media (max-width: 639px) {
   .workspace-session-bar {
-    gap: 0.2rem;
-    padding: 0.35rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+    padding: 0.65rem;
   }
 
   .workspace-info-container { position: static; }
@@ -641,8 +645,19 @@ html.dark .workspace-icon-button:hover {
     right: auto;
   }
 
-  .workspace-session-left { flex-basis: auto; gap: 0.2rem; }
-  .workspace-session-actions { gap: 0.1rem; }
+  .workspace-session-left {
+    flex-basis: auto;
+    width: 100%;
+    gap: 0.35rem;
+  }
+  .workspace-session-actions {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.4rem;
+    border-top: 1px solid rgba(148, 163, 184, 0.35);
+    padding-top: 0.6rem;
+  }
 
   .workspace-mode-chip {
     gap: 0.2rem;
@@ -655,15 +670,32 @@ html.dark .workspace-icon-button:hover {
   .workspace-label-short { display: inline; }
 
   .workspace-switcher {
-    flex-basis: 6rem;
+    flex: 1 1 0;
     padding: 0.35rem 1rem 0.35rem 0.4rem;
     font-size: 0.7rem;
   }
 
-  .workspace-icon-button,
+  .workspace-icon-button {
+    width: auto;
+    min-height: 2rem;
+    height: auto;
+    padding: 0.35rem 0.55rem;
+    display: inline-flex;
+    gap: 0.35rem;
+    border-radius: 0.65rem;
+  }
+
+  .workspace-action-label {
+    display: inline;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
   .workspace-info-button {
-    width: 1.7rem;
-    height: 1.7rem;
+    width: 1.9rem;
+    height: 1.9rem;
     border-radius: 0.6rem;
   }
 

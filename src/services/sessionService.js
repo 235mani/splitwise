@@ -85,3 +85,20 @@ export const getOrCreatePersonalSession = async () => {
 
   return data;
 };
+
+export const deleteSharedSession = async (sessionId) => {
+  const user = await getAnonymousUser();
+  const { data, error } = await supabase
+    .from('shared_sessions')
+    .delete()
+    .eq('id', sessionId)
+    .eq('created_by', user.id)
+    .eq('session_type', 'shared')
+    .select('id')
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) {
+    throw new Error('Only the owner can delete this shared group, or it no longer exists.');
+  }
+};

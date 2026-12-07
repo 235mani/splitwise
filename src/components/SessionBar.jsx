@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   RefreshCw,
   Check,
+  Download,
   Plus,
   Info,
   Share2,
   UserRound,
   UsersRound,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 
 export default function SessionBar({
@@ -16,10 +19,18 @@ export default function SessionBar({
   onRefresh,
   onSwitchSession,
   onCreateShared,
+  onExport,
+  onImport,
+  onDelete,
+  isOwner,
 }) {
   const [inviteStatus, setInviteStatus] = useState('');
   const [inviteFailed, setInviteFailed] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [groupTitle, setGroupTitle] = useState('');
+  const fileInputRef = useRef(null);
+  const groupTitleInputRef = useRef(null);
 
   const isPersonal = session?.session_type === 'personal';
   const WorkspaceIcon = isPersonal ? UserRound : UsersRound;
@@ -59,6 +70,23 @@ export default function SessionBar({
 
   const personalSessions = sessions.filter((item) => item.session_type === 'personal');
   const sharedSessions = sessions.filter((item) => item.session_type !== 'personal');
+
+  const submitCreateGroup = async (event) => {
+    event.preventDefault();
+    const title = groupTitle.trim();
+    if (!title || busy) return;
+
+    groupTitleInputRef.current?.blur();
+    await onCreateShared?.(title);
+    setCreateGroupOpen(false);
+    setGroupTitle('');
+  };
+
+  const closeCreateGroup = () => {
+    groupTitleInputRef.current?.blur();
+    setCreateGroupOpen(false);
+    setGroupTitle('');
+  };
 
   return (
     <div className={`workspace-session-bar ${isPersonal ? 'workspace-session-personal' : 'workspace-session-shared'} my-4 flex items-center justify-between rounded-2xl border bg-white/90 shadow-sm`}>
@@ -119,33 +147,38 @@ export default function SessionBar({
       <div className="workspace-session-actions">
         <button
           type="button"
-          onClick={onCreateShared}
+          onClick={() => {
+            setGroupTitle('');
+            setCreateGroupOpen(true);
+          }}
           disabled={busy}
-          className="icon-tooltip workspace-icon-button"
+          className="icon-tooltip workspace-icon-button workspace-action-button"
           title="Create a shared group"
           aria-label="Create a shared group"
           data-tooltip="Create a shared group"
         >
           <Plus className="h-4 w-4" />
+          <span className="workspace-action-label">New group</span>
         </button>
         {!isPersonal && (
           <button
             type="button"
             onClick={onRefresh}
             disabled={busy}
-            className="icon-tooltip workspace-icon-button"
-            title="Refresh shared workspace data"
-            aria-label="Refresh shared workspace data"
-            data-tooltip="Refresh shared workspace data"
+            className="icon-tooltip workspace-icon-button workspace-action-button"
+            title="Refresh workspace and group list"
+            aria-label="Refresh workspace and group list"
+            data-tooltip="Refresh workspace and group list"
           >
             <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+            <span className="workspace-action-label">Refresh</span>
           </button>
         )}
         {!isPersonal && inviteUrl && (
           <button
             type="button"
             onClick={shareInvite}
-            className="icon-tooltip workspace-icon-button"
+            className="icon-tooltip workspace-icon-button workspace-action-button"
             title={inviteStatus || 'Share invite link'}
             aria-label={inviteStatus || 'Share invite link'}
             data-tooltip={inviteStatus || 'Share invite link'}
@@ -153,9 +186,105 @@ export default function SessionBar({
             {inviteStatus && !inviteFailed
               ? <Check className="h-4 w-4" />
               : <Share2 className="h-4 w-4" />}
+            <span className="workspace-action-label">Invite</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={busy}
+          className="icon-tooltip workspace-icon-button workspace-action-button"
+          title="Export people and expenses"
+          aria-label="Export people and expenses"
+          data-tooltip="Export people and expenses"
+        >
+          <Download className="h-4 w-4" />
+          <span className="workspace-action-label">Export</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={busy}
+          className="icon-tooltip workspace-icon-button workspace-action-button"
+          title="Import people and expenses"
+          aria-label="Import people and expenses"
+          data-tooltip="Import people and expenses"
+        >
+          <Upload className="h-4 w-4" />
+          <span className="workspace-action-label">Import</span>
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          aria-label="Choose a Splitwise export file"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) onImport?.(file);
+          }}
+        />
+        {!isPersonal && isOwner && (
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={busy}
+            className="icon-tooltip workspace-icon-button workspace-action-button text-red-600"
+            title="Delete shared group"
+            aria-label="Delete shared group"
+            data-tooltip="Delete shared group"
+          >
+            <Trash2 className="h-4 w-4" />
+            <span className="workspace-action-label">Delete</span>
           </button>
         )}
       </div>
+      {createGroupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-group-title"
+            onSubmit={submitCreateGroup}
+            className="w-full max-w-md rounded-[26px] border border-white/70 bg-white p-6 shadow-2xl"
+          >
+            <h2 id="create-group-title" className="text-xl font-semibold text-ink">
+              Create a shared group
+            </h2>
+            <label htmlFor="shared-group-name" className="mt-4 mb-2 block text-sm font-semibold text-slate-700">
+              Group name
+            </label>
+            <input
+              ref={groupTitleInputRef}
+              id="shared-group-name"
+              value={groupTitle}
+              onChange={(event) => setGroupTitle(event.target.value)}
+              className="input-premium"
+              placeholder="e.g. Goa trip"
+              autoComplete="off"
+              disabled={busy}
+            />
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={closeCreateGroup}
+                className="btn-secondary"
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={busy || !groupTitle.trim()}
+              >
+                Create group
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
