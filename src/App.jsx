@@ -312,7 +312,17 @@ function App() {
       }
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     } catch (error) {
-      setAppError(error.message || 'Could not switch workspace.');
+      if (
+        error?.code === 'PGRST116' ||
+        error?.message?.includes('Cannot coerce the result to a single JSON object')
+      ) {
+        setAvailableSessions((current) =>
+          current.filter((item) => item.id !== sessionId)
+        );
+        setAppError('That workspace is no longer available and was removed from your list.');
+      } else {
+        setAppError(error.message || 'Could not switch workspace.');
+      }
     } finally {
       setBusy(false);
     }
@@ -706,6 +716,7 @@ function App() {
                 deleteExpense={deleteExpense}
                 deleteAllExpenses={deleteAllExpenses}
                 busy={busy || apiLoading}
+                session={session}
               />
             )}
             {activeTab === 'detailed' && (

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Edit2Icon, TrashIcon } from 'lucide-react';
+import { Edit2Icon, TrashIcon, UserRound, UsersRound } from 'lucide-react';
 import { getBadgeColor, getTextColor } from '../utils/colors';
 
 
@@ -47,8 +47,11 @@ export default function ExpensePanel({
   deleteExpense,
   deleteAllExpenses,
   busy = false,
+  session,
 }) {
   const descriptionInputRef = useRef(null);
+  const isPersonal = session?.session_type === 'personal';
+  const WorkspaceIcon = isPersonal ? UserRound : UsersRound;
   const roommateMap = Object.fromEntries(
     roommates.map((roommate) => [
       roommate.id,
@@ -69,7 +72,22 @@ export default function ExpensePanel({
       <section className="surface-card p-5 sm:p-6 space-y-5">
         <div className="space-y-2">
           <p className="section-kicker">Expenses</p>
-          <h2 className="text-2xl font-semibold tracking-[-0.03em] text-ink">Add a shared expense</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.03em] text-ink">
+            {editingExpenseId ? 'Edit expense' : 'Add an expense'}
+          </h2>
+          {session && (
+            <div className={`expense-destination ${isPersonal ? 'workspace-personal' : 'workspace-shared'}`}>
+              <WorkspaceIcon className="h-4 w-4 shrink-0" />
+              <div className="min-w-0">
+                <p className="truncate font-semibold">
+                  {isPersonal ? 'Personal workspace' : `Shared workspace · ${session.title}`}
+                </p>
+                <p className="text-xs">
+                  {isPersonal ? 'Private to you' : 'Visible to everyone in this group'}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Description */}

@@ -26,10 +26,12 @@ export default function Header({ darkTheme, onToggleTheme }) {
             onClick={onToggleTheme}
             aria-label={`Switch to ${darkTheme ? 'light' : 'dark'} theme`}
             aria-pressed={darkTheme}
+            title={`Switch to ${darkTheme ? 'light' : 'dark'} theme`}
             className="theme-toggle"
           >
-            {darkTheme ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            <span>{darkTheme ? 'Light' : 'Dark'}</span>
+            <span key={darkTheme ? 'sun' : 'moon'} className="theme-icon-transition">
+              {darkTheme ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </span>
           </button>
           <a href="#footer" className="items-center gap-2 rounded-full border border-violet-100 bg-violet-50/70 px-3 py-1.5 text-xs font-semibold text-violet-700 sm:flex">
             About me

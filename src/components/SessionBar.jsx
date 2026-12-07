@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Copy, RefreshCw, Check, Plus } from 'lucide-react';
+import {
+  RefreshCw,
+  Check,
+  Plus,
+  Info,
+  Share2,
+  UserRound,
+  UsersRound,
+} from 'lucide-react';
 
 export default function SessionBar({
   session,
@@ -9,20 +17,43 @@ export default function SessionBar({
   onSwitchSession,
   onCreateShared,
 }) {
-  const [copied, setCopied] = useState(false);
+  const [inviteStatus, setInviteStatus] = useState('');
+  const [inviteFailed, setInviteFailed] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
 
   const isPersonal = session?.session_type === 'personal';
+  const WorkspaceIcon = isPersonal ? UserRound : UsersRound;
+  const workspaceInfo = isPersonal
+    ? 'Only your personal expenses are shown here.'
+    : 'Changes are shared with everyone in this group.';
   const inviteUrl = session?.invite_token
     ? `${window.location.origin}${window.location.pathname}?invite=${session.invite_token}`
     : '';
 
-  const copyInvite = async () => {
+  const shareInvite = async () => {
+    setInviteStatus('');
+    setInviteFailed(false);
     try {
-      await navigator.clipboard.writeText(inviteUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (navigator.share) {
+        await navigator.share({
+          title: `Join ${session.title} on Splitwise`,
+          text: `Join my shared expense group "${session.title}" on Splitwise.`,
+          url: inviteUrl,
+        });
+        setInviteFailed(false);
+        setInviteStatus('Invite shared');
+      } else {
+        await navigator.clipboard.writeText(inviteUrl);
+        setInviteFailed(false);
+        setInviteStatus('Invite link copied');
+      }
+      window.setTimeout(() => setInviteStatus(''), 1800);
     } catch (error) {
-      console.error('Could not copy invite link:', error);
+      if (error.name === 'AbortError') return;
+      console.error('Could not share invite link:', error);
+      setInviteFailed(true);
+      setInviteStatus('Could not share invite link');
+      window.setTimeout(() => setInviteStatus(''), 2500);
     }
   };
 
@@ -30,74 +61,98 @@ export default function SessionBar({
   const sharedSessions = sessions.filter((item) => item.session_type !== 'personal');
 
   return (
-    <div className="my-4 flex flex-col gap-3 rounded-2xl border border-violet-100 bg-white/90 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold uppercase tracking-wider text-violet-600">
-          {isPersonal ? 'Personal workspace' : 'Shared group'}
-        </p>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h2 className="truncate text-lg font-semibold text-slate-800">{session.title}</h2>
-          <select
-            aria-label="Switch workspace"
-            value={session.id}
-            onChange={(event) => onSwitchSession?.(event.target.value)}
-            disabled={busy}
-            className="max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm text-slate-700"
-          >
-            {personalSessions.length > 0 && (
-              <optgroup label="Personal">
-                {personalSessions.map((item) => (
-                  <option key={item.id} value={item.id}>{item.title}</option>
-                ))}
-              </optgroup>
-            )}
-            {sharedSessions.length > 0 && (
-              <optgroup label="Shared groups">
-                {sharedSessions.map((item) => (
-                  <option key={item.id} value={item.id}>{item.title}</option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+    <div className={`workspace-session-bar ${isPersonal ? 'workspace-session-personal' : 'workspace-session-shared'} my-4 flex items-center justify-between rounded-2xl border bg-white/90 shadow-sm`}>
+      <div className="workspace-session-left">
+        <div className={`workspace-mode-chip ${isPersonal ? 'workspace-personal' : 'workspace-shared'}`}>
+          <WorkspaceIcon className="h-4 w-4" />
+          <span className="workspace-label-long">
+            {isPersonal ? 'Personal workspace' : 'Shared workspace'}
+          </span>
+          <span className="workspace-label-short">{isPersonal ? 'Personal' : 'Shared'}</span>
         </div>
-        <p className="text-xs text-slate-500">
-          {isPersonal
-            ? 'Only your personal expenses are shown here.'
-            : 'Changes are shared with everyone in this group.'}
-        </p>
+        <select
+          aria-label="Switch workspace"
+          value={session.id}
+          onChange={(event) => onSwitchSession?.(event.target.value)}
+          disabled={busy}
+          className="workspace-switcher"
+        >
+          {personalSessions.length > 0 && (
+            <optgroup label="Personal">
+              {personalSessions.map((item) => (
+                <option key={item.id} value={item.id}>{item.title}</option>
+              ))}
+            </optgroup>
+          )}
+          {sharedSessions.length > 0 && (
+            <optgroup label="Shared groups">
+              {sharedSessions.map((item) => (
+                <option key={item.id} value={item.id}>{item.title}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <div className={`workspace-info-container ${infoOpen ? 'is-open' : ''}`}>
+          <button
+            type="button"
+            className="workspace-info-button"
+            onClick={() => setInfoOpen((open) => !open)}
+            aria-label={workspaceInfo}
+            aria-expanded={infoOpen}
+            aria-controls="workspace-info-tooltip"
+            aria-describedby={infoOpen ? 'workspace-info-tooltip' : undefined}
+            title={workspaceInfo}
+            onBlur={() => setInfoOpen(false)}
+          >
+            <Info className="h-4 w-4" />
+          </button>
+          <div
+            id="workspace-info-tooltip"
+            className="workspace-info-popover"
+            role="tooltip"
+          >
+            {workspaceInfo}
+          </div>
+        </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap gap-2">
+      <div className="workspace-session-actions">
         <button
           type="button"
           onClick={onCreateShared}
           disabled={busy}
-          className="btn-secondary inline-flex items-center gap-2"
+          className="icon-tooltip workspace-icon-button"
           title="Create a shared group"
+          aria-label="Create a shared group"
+          data-tooltip="Create a shared group"
         >
           <Plus className="h-4 w-4" />
-          New group
         </button>
         {!isPersonal && (
           <button
             type="button"
             onClick={onRefresh}
             disabled={busy}
-            className="btn-secondary inline-flex items-center gap-2"
-            title="Refresh workspace data"
+            className="icon-tooltip workspace-icon-button"
+            title="Refresh shared workspace data"
+            aria-label="Refresh shared workspace data"
+            data-tooltip="Refresh shared workspace data"
           >
             <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-            Refresh
           </button>
         )}
         {!isPersonal && inviteUrl && (
           <button
             type="button"
-            onClick={copyInvite}
-            className="btn-primary inline-flex items-center gap-2"
+            onClick={shareInvite}
+            className="icon-tooltip workspace-icon-button"
+            title={inviteStatus || 'Share invite link'}
+            aria-label={inviteStatus || 'Share invite link'}
+            data-tooltip={inviteStatus || 'Share invite link'}
           >
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {copied ? 'Copied' : 'Invite'}
+            {inviteStatus && !inviteFailed
+              ? <Check className="h-4 w-4" />
+              : <Share2 className="h-4 w-4" />}
           </button>
         )}
       </div>
