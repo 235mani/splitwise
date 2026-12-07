@@ -1,6 +1,7 @@
 import logoIcon from "../assets/images/logo2.png";
+import { Moon, Sun } from 'lucide-react';
 
-export default function Header() {
+export default function Header({ darkTheme, onToggleTheme }) {
   return (
     <header className="app-header sticky top-0 z-30">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 md:px-6 xl:px-0">
@@ -19,9 +20,21 @@ export default function Header() {
             </p>
           </div>
         </div>
-        <a href="#footer" className="items-center gap-2 rounded-full border border-violet-100 bg-violet-50/70 px-3 py-1.5 text-xs font-semibold text-violet-700 sm:flex">
-          About me
-        </a>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={`Switch to ${darkTheme ? 'light' : 'dark'} theme`}
+            aria-pressed={darkTheme}
+            className="theme-toggle"
+          >
+            {darkTheme ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            <span>{darkTheme ? 'Light' : 'Dark'}</span>
+          </button>
+          <a href="#footer" className="items-center gap-2 rounded-full border border-violet-100 bg-violet-50/70 px-3 py-1.5 text-xs font-semibold text-violet-700 sm:flex">
+            About me
+          </a>
+        </div>
       </div>
     </header>
   );

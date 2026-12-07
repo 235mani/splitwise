@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import Header from './components/Header';
 import Tabs from './components/Tabs';
 import RoommatePanel from './components/RoommatePanel';
@@ -93,6 +93,17 @@ async function resolveInitialSessionId() {
   return initialSessionPromise;
 }
 
+function FullScreenLoader({ label }) {
+  return (
+    <div className="fullscreen-loader" role="status" aria-live="polite">
+      <div className="fullscreen-loader-content">
+        <div className="fullscreen-loader-spinner" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const [session, setSession] = useState(null);
   const [availableSessions, setAvailableSessions] = useState([]);
@@ -100,7 +111,20 @@ function App() {
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [apiLoading, setApiLoading] = useState(false);
   const [appError, setAppError] = useState('');
+  const apiLoadCount = useRef(0);
+
+  const runWithApiLoader = useCallback(async (operation) => {
+    apiLoadCount.current += 1;
+    setApiLoading(true);
+    try {
+      return await operation();
+    } finally {
+      apiLoadCount.current -= 1;
+      setApiLoading(apiLoadCount.current > 0);
+    }
+  }, []);
 
   const [roommateInput, setRoommateInput] = useState({ name: '', mobile: '', upiId: '' });
   const [desc, setDesc] = useState('');
@@ -111,30 +135,43 @@ function App() {
   const [showTransactions, setShowTransactions] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [editingExpenseId, setEditingExpenseId] = useState(null);
+  const [darkTheme, setDarkTheme] = useState(
+    () => {
+      const savedTheme = window.localStorage.getItem('darkTheme');
+      return savedTheme === null || savedTheme === 'true';
+    }
+  );
   const tabOrder = ['names', 'split', 'detailed', 'payment'];
 
   const loadSessionData = useCallback(async (sessionId) => {
-    const [roommateRows, expenseRows] = await Promise.all([
+    const [roommateRows, expenseRows] = await runWithApiLoader(() => Promise.all([
       getRoommates(sessionId),
       getExpenses(sessionId),
-    ]);
+    ]));
     setRoommates(roommateRows);
     setExpenses(expenseRows);
     setPaidBy((current) =>
       roommateRows.some((r) => r.id === current) ? current : (roommateRows[0]?.id || '')
     );
-  }, []);
+    return roommateRows;
+  }, [runWithApiLoader]);
 
-  const activateSession = useCallback(async (sessionId) => {
-    const selectedSession = await getSharedSession(sessionId);
+  const activateSession = useCallback(async (sessionId, { setDefaultTab = false } = {}) => {
+    const selectedSession = await runWithApiLoader(() => getSharedSession(sessionId));
     localStorage.setItem('activeSessionId', selectedSession.id);
     if (selectedSession.session_type === 'personal') {
       localStorage.setItem('personalSessionId', selectedSession.id);
     }
     setSession(selectedSession);
-    await loadSessionData(selectedSession.id);
+    const loadedRoommates = await loadSessionData(selectedSession.id);
+    if (setDefaultTab) setActiveTab(loadedRoommates.length > 0 ? 'split' : 'names');
     return selectedSession;
-  }, [loadSessionData]);
+  }, [loadSessionData, runWithApiLoader]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkTheme);
+    window.localStorage.setItem('darkTheme', String(darkTheme));
+  }, [darkTheme]);
 
   const isRealtimeEnabled =
     import.meta.env.VITE_ENABLE_REALTIME_DB_SYNC === 'true';
@@ -215,10 +252,10 @@ function App() {
 
 
   const loadAvailableSessions = useCallback(async () => {
-    const rows = await getMySessions();
+    const rows = await runWithApiLoader(() => getMySessions());
     setAvailableSessions(rows);
     return rows;
-  }, []);
+  }, [runWithApiLoader]);
 
   useEffect(() => {
     let cancelled = false;
@@ -227,11 +264,13 @@ function App() {
       setLoading(true);
       setAppError('');
       try {
-        const sessionId = await resolveInitialSessionId();
-        if (!cancelled) {
-          await activateSession(sessionId);
-          await loadAvailableSessions();
-        }
+        await runWithApiLoader(async () => {
+          const sessionId = await resolveInitialSessionId();
+          if (!cancelled) {
+            await activateSession(sessionId, { setDefaultTab: true });
+            await loadAvailableSessions();
+          }
+        });
       } catch (error) {
         console.error('App initialization failed:', error);
         if (!cancelled) setAppError(error.message || 'Unable to load your shared expenses.');
@@ -242,7 +281,7 @@ function App() {
 
     initialize();
     return () => { cancelled = true; };
-  }, [activateSession, loadAvailableSessions]);
+  }, [activateSession, loadAvailableSessions, runWithApiLoader]);
 
   const refreshData = async () => {
     if (!session) return;
@@ -286,7 +325,7 @@ function App() {
     setBusy(true);
     setAppError('');
     try {
-      const created = await createSharedSession(title.trim());
+      const created = await runWithApiLoader(() => createSharedSession(title.trim()));
       const newSessionId = created?.session_id || created?.id;
       if (!newSessionId) {
         throw new Error('The group was created, but no session ID was returned. Refresh your sessions and try again.');
@@ -343,7 +382,7 @@ function App() {
     setBusy(true);
     try {
       const roommate = createRoommate(name, roommateInput.mobile.trim(), roommateInput.upiId.trim());
-      await saveRoommate(session.id, roommate);
+      await runWithApiLoader(() => saveRoommate(session.id, roommate));
       setRoommates((current) => [...current, roommate]);
       setRoommateInput({ name: '', mobile: '', upiId: '' });
     } catch (error) {
@@ -372,7 +411,7 @@ function App() {
       message: `Remove ${roommate.name}?`,
       onYes: async () => {
         try {
-          await removeRoommateFromDb(session.id, roommateId);
+          await runWithApiLoader(() => removeRoommateFromDb(session.id, roommateId));
           setRoommates((current) => current.filter((r) => r.id !== roommateId));
         } catch (error) {
           setAppError(error.message || 'Could not remove roommate.');
@@ -388,12 +427,14 @@ function App() {
       onYes: async () => {
         setBusy(true);
         try {
-          for (const expense of expenses) {
-            await removeExpenseFromDb(session.id, expense);
-          }
-          for (const roommate of roommates) {
-            await removeRoommateFromDb(session.id, roommate.id);
-          }
+          await runWithApiLoader(async () => {
+            for (const expense of expenses) {
+              await removeExpenseFromDb(session.id, expense);
+            }
+            for (const roommate of roommates) {
+              await removeRoommateFromDb(session.id, roommate.id);
+            }
+          });
           setExpenses([]);
           setRoommates([]);
           setEditingExpenseId(null);
@@ -468,9 +509,9 @@ function App() {
       if (editingExpenseId) {
         const currentExpense = expenses.find((expense) => expense.id === editingExpenseId);
         if (!currentExpense) return;
-        await saveExpenseUpdate(session.id, { ...currentExpense, ...expenseData });
+        await runWithApiLoader(() => saveExpenseUpdate(session.id, { ...currentExpense, ...expenseData }));
       } else {
-        await saveExpense(session.id, expenseData);
+        await runWithApiLoader(() => saveExpense(session.id, expenseData));
       }
       await loadSessionData(session.id);
       setEditingExpenseId(null);
@@ -518,7 +559,7 @@ function App() {
       onYes: async () => {
         setBusy(true);
         try {
-          await removeExpenseFromDb(session.id, expense);
+          await runWithApiLoader(() => removeExpenseFromDb(session.id, expense));
           setExpenses((current) => current.filter((item) => item.id !== expenseId));
           if (editingExpenseId === expenseId) cancelExpenseEdit();
         } catch (error) {
@@ -537,7 +578,9 @@ function App() {
 
   const updateRoommate = async (roommateId, updatedRoommate) => {
     try {
-      const saved = await saveRoommateUpdate(session.id, roommateId, updatedRoommate);
+      const saved = await runWithApiLoader(() =>
+        saveRoommateUpdate(session.id, roommateId, updatedRoommate)
+      );
       setRoommates((current) => current.map((roommate) =>
         roommate.id === roommateId ? {
           ...roommate,
@@ -558,9 +601,11 @@ function App() {
       onYes: async () => {
         setBusy(true);
         try {
-          for (const expense of expenses) {
-            await removeExpenseFromDb(session.id, expense);
-          }
+          await runWithApiLoader(async () => {
+            for (const expense of expenses) {
+              await removeExpenseFromDb(session.id, expense);
+            }
+          });
           setExpenses([]);
           if (editingExpenseId) cancelExpenseEdit();
         } catch (error) {
@@ -587,16 +632,19 @@ function App() {
   });
 
   if (loading) {
-    return <div className="min-h-screen grid place-items-center text-slate-600">Loading your shared expenses...</div>;
+    return <FullScreenLoader label="Loading your workspace..." />;
   }
 
   if (appError && !session) {
     return (
       <div className="min-h-screen grid place-items-center p-6">
         <div className="max-w-lg rounded-2xl border bg-white p-6 shadow">
-          <h2 className="text-xl font-semibold">Unable to open Splitwise</h2>
-          <p className="mt-2 text-sm text-red-600">{appError}</p>
-          <button className="btn-primary mt-4" onClick={() => window.location.reload()}>Try again</button>
+          <h2 className="text-xl font-semibold">Shared Session is expired</h2>
+          <p className="mt-2 text-sm text-red-600">{ 'Please contact the shared expense owner to get latest.' || appError}</p>
+          <div className="mt-4 flex gap-3">
+            <button className="btn-primary" onClick={() => window.location.reload()}>Try again</button>
+            <a href="/" className="btn-secondary border-primary">Home</a>
+          </div>
         </div>
       </div>
     );
@@ -604,13 +652,13 @@ function App() {
 
   return (
     <div className="min-h-screen text-slate-800" {...handlers}>
-      <Header />
+      <Header darkTheme={darkTheme} onToggleTheme={() => setDarkTheme((value) => !value)} />
       <div className="mx-auto max-w-6xl px-4 pb-10 md:px-6 xl:px-0">
         {session && (
           <SessionBar
             session={session}
             sessions={availableSessions}
-            busy={busy}
+            busy={busy || apiLoading}
             onRefresh={refreshData}
             onSwitchSession={switchSession}
             onCreateShared={createNewSharedSession}
@@ -634,6 +682,7 @@ function App() {
                 removeRoommate={removeRoommate}
                 clearAllNames={clearAllNames}
                 updateRoommate={updateRoommate}
+                busy={busy || apiLoading}
               />
             )}
             {activeTab === 'split' && (
@@ -656,6 +705,7 @@ function App() {
                 editExpense={editExpense}
                 deleteExpense={deleteExpense}
                 deleteAllExpenses={deleteAllExpenses}
+                busy={busy || apiLoading}
               />
             )}
             {activeTab === 'detailed' && (
@@ -681,6 +731,7 @@ function App() {
         }}
         showOnlyOkay={confirm?.singleButton}
       />
+      {apiLoading && <FullScreenLoader label="Loading your data..." />}
     </div>
   );
 }

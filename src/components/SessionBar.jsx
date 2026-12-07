@@ -78,16 +78,18 @@ export default function SessionBar({
           <Plus className="h-4 w-4" />
           New group
         </button>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={busy}
-          className="btn-secondary inline-flex items-center gap-2"
-          title="Refresh workspace data"
-        >
-          <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        {!isPersonal && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={busy}
+            className="btn-secondary inline-flex items-center gap-2"
+            title="Refresh workspace data"
+          >
+            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        )}
         {!isPersonal && inviteUrl && (
           <button
             type="button"

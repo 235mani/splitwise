@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Edit2Icon, TrashIcon } from 'lucide-react';
 import { getBadgeColor, getTextColor } from '../utils/colors';
 
@@ -45,13 +46,23 @@ export default function ExpensePanel({
   editExpense,
   deleteExpense,
   deleteAllExpenses,
+  busy = false,
 }) {
+  const descriptionInputRef = useRef(null);
   const roommateMap = Object.fromEntries(
     roommates.map((roommate) => [
       roommate.id,
       roommate,
     ])
   );
+
+  useEffect(() => {
+    if (editingExpenseId && descriptionInputRef.current) {
+      descriptionInputRef.current.focus();
+      descriptionInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [editingExpenseId]);
+
   return (
     <div className="grid gap-6 xl:grid-cols-[1.08fr_0.92fr] animate-fade-in">
       {/* Add Expense Form */}
@@ -65,10 +76,12 @@ export default function ExpensePanel({
         <div>
           <label className="text-sm font-semibold text-slate-700 mb-2 block">What was this for?</label>
           <input
+            ref={descriptionInputRef}
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             className="input-premium"
             placeholder="EX: Dinner, Groceries, Wi-Fi, Tickets..."
+            disabled={busy}
           />
         </div>
 
@@ -81,6 +94,7 @@ export default function ExpensePanel({
             onKeyDown={(e) => e.key === 'Enter' && addExpense()}
             className="input-premium text-lg font-semibold"
             placeholder="0.00"
+            disabled={busy}
           />
           <p className="text-xs text-slate-400 mt-1">Tip: Use + to add multiple amounts (e.g., 100+50+75)</p>
         </div>
@@ -94,6 +108,7 @@ export default function ExpensePanel({
               value={expenseDate}
               onChange={(e) => setExpenseDate(e.target.value)}
               className="input-premium"
+              disabled={busy}
             />
           </div>
           <div>
@@ -102,6 +117,7 @@ export default function ExpensePanel({
               value={paidBy}
               onChange={(e) => setPaidBy(e.target.value)}
               className="input-premium"
+              disabled={busy}
             >
               {roommates.map((roommate) => (
                 <option
@@ -121,6 +137,7 @@ export default function ExpensePanel({
             <span className="text-sm font-semibold text-slate-700">Split among:</span>
             <button
               type="button"
+              disabled={busy}
               onClick={() => setSplitAmong(roommates.map((roommate) => ({ id: roommate.id, name: roommate.name, checked: true })))}
               className="btn-secondary px-2.5 py-1 text-xs"
             >
@@ -128,6 +145,7 @@ export default function ExpensePanel({
             </button>
             <button
               type="button"
+              disabled={busy}
               onClick={() => setSplitAmong(roommates.map((roommate) => ({ id: roommate.id, name: roommate.name, checked: false })))}
               className="btn-secondary px-2.5 py-1 text-xs"
             >
@@ -165,6 +183,7 @@ export default function ExpensePanel({
           <button
             onClick={addExpense}
             className="btn-primary flex-1"
+            disabled={busy}
           >
             {editingExpenseId ? 'Update' : 'Add'}
           </button>
@@ -172,6 +191,7 @@ export default function ExpensePanel({
             <button
               onClick={cancelEdit}
               className="btn-secondary flex-1"
+              disabled={busy}
             >
               Cancel
             </button>
@@ -188,11 +208,12 @@ export default function ExpensePanel({
               onClick={deleteAllExpenses}
               className="rounded-lg p-1.5 hover:bg-red-50 transition text-red-600"
               title="Delete all expenses"
+              disabled={busy}
             >
               <TrashIcon className="h-5 w-5" />
             </button>
           </div>
-          <span className="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-700">
+          <span className="expense-count-badge rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-700">
             {expenses.length}
           </span>
         </div>
@@ -227,6 +248,7 @@ export default function ExpensePanel({
                       <button
                         onClick={() => editExpense(e.id)}
                         className="rounded-lg p-1.5 hover:bg-amber-50 transition text-amber-600"
+                        disabled={busy}
                       >
                         <Edit2Icon className="h-5 w-5" />
                       </button>
@@ -234,6 +256,7 @@ export default function ExpensePanel({
                       <button
                         onClick={() => deleteExpense(e.id)}
                         className="rounded-lg p-1.5 hover:bg-red-50 transition text-red-600"
+                        disabled={busy}
                       >
                         <TrashIcon className="h-5 w-5" />
                       </button>
