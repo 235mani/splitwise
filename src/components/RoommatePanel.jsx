@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { getBadgeColor, getTextColor } from '../utils/colors';
 import { TrashIcon } from 'lucide-react';
 
@@ -10,6 +10,7 @@ export default function RoommatePanel({
   removeRoommate,
   clearAllNames,
   updateRoommate,
+  busy = false,
 }) {
   const [editingId, setEditingId] = useState(null);
   const [editingData, setEditingData] = useState({
@@ -17,6 +18,7 @@ export default function RoommatePanel({
     mobile: '',
     upiId: '',
   });
+  const nameInputRef = useRef(null);
 
   const startEditing = (roommate) => {
     setEditingId(roommate.id);
@@ -55,9 +57,14 @@ export default function RoommatePanel({
     setEditingId(null);
   };
 
+  const handleAdd = async () => {
+    await addRoommate();
+    window.requestAnimationFrame(() => nameInputRef.current?.focus());
+  };
+
   const handleAddOnEnter = (e) => {
     if (e.key === 'Enter') {
-      addRoommate();
+      handleAdd();
     }
   };
 
@@ -80,6 +87,7 @@ export default function RoommatePanel({
 
         <div className="space-y-3">
           <input
+            ref={nameInputRef}
             value={roommateInput.name}
             onChange={(e) =>
               setRoommateInput((prev) => ({
@@ -90,6 +98,7 @@ export default function RoommatePanel({
             onKeyDown={handleAddOnEnter}
             className="input-premium"
             placeholder="Name*"
+            disabled={busy}
           />
 
           <input
@@ -103,6 +112,7 @@ export default function RoommatePanel({
             onKeyDown={handleAddOnEnter}
             className="input-premium"
             placeholder="Mobile Number (Optional)"
+            disabled={busy}
           />
 
           <input
@@ -116,11 +126,13 @@ export default function RoommatePanel({
             onKeyDown={handleAddOnEnter}
             className="input-premium"
             placeholder="UPI ID (Optional)"
+            disabled={busy}
           />
 
           <button
-            onClick={addRoommate}
+            onClick={handleAdd}
             className="btn-premium"
+            disabled={busy}
           >
             Add to group
           </button>
@@ -138,6 +150,7 @@ export default function RoommatePanel({
             <button
               onClick={clearAllNames}
               title="Delete all members"
+              disabled={busy}
             >
               <TrashIcon className="h-5 w-5 text-red-600" />
             </button>
@@ -182,6 +195,7 @@ export default function RoommatePanel({
                         }
                         className="input-premium"
                         placeholder="Name*"
+                        disabled={busy}
                       />
 
                       <input
@@ -195,6 +209,7 @@ export default function RoommatePanel({
                         }
                         className="input-premium"
                         placeholder="Mobile Number (Optional)"
+                        disabled={busy}
                       />
 
                       <input
@@ -208,12 +223,14 @@ export default function RoommatePanel({
                         }
                         className="input-premium"
                         placeholder="UPI ID (Optional)"
+                        disabled={busy}
                       />
 
                       <div className="flex gap-3">
                         <button
                           onClick={saveEdit}
                           className="btn-secondary"
+                          disabled={busy}
                         >
                           Save
                         </button>
@@ -221,6 +238,7 @@ export default function RoommatePanel({
                         <button
                           onClick={cancelEdit}
                           className="btn-secondary"
+                          disabled={busy}
                         >
                           Cancel
                         </button>
@@ -265,7 +283,7 @@ export default function RoommatePanel({
                         <button onClick={(e) => {
                           e.stopPropagation();
                           removeRoommate(roommate.id);
-                        }} className="px-4">
+                        }} className="px-4" disabled={busy}>
                           <TrashIcon
                             className="h-5 w-5 text-red-600"
                           />
