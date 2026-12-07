@@ -16,6 +16,7 @@ import {
   getMySessions,
   getSharedSession,
   joinSharedSession,
+  getOrCreatePersonalSession,
 } from './services/sessionService';
 import {
   getRoommates,
@@ -40,41 +41,49 @@ const createRoommate = (name, mobile = '', upiId = '') => ({
 
 let initialSessionPromise = null;
 
-function resolveInitialSessionId() {
+// URL controls the initial workspace:
+// /                         => personal workspace
+// /?invite=<token>          => join invited shared workspace
+// /?session=<session-id>    => reopen a previously selected shared workspace
+async function resolveInitialSessionId() {
   if (!initialSessionPromise) {
     initialSessionPromise = (async () => {
       await getAnonymousUser();
 
       const url = new URL(window.location.href);
       const inviteToken = url.searchParams.get('invite');
+      const requestedSessionId = url.searchParams.get('session');
+
+      // Always ensure this browser's personal workspace exists.
+      const personalSessionId = await getOrCreatePersonalSession();
+      localStorage.setItem('personalSessionId', personalSessionId);
 
       if (inviteToken) {
         const joinedSessionId = await joinSharedSession(inviteToken);
+        const joinedSession = await getSharedSession(joinedSessionId);
+        if (joinedSession.session_type !== 'shared') {
+          throw new Error('The invitation does not point to a shared workspace.');
+        }
+        // Keep a visible, non-secret workspace reference in the URL.
         url.searchParams.delete('invite');
+        url.searchParams.set('session', joinedSessionId);
         window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
         localStorage.setItem('activeSessionId', joinedSessionId);
         return joinedSessionId;
       }
 
-      const storedSessionId = localStorage.getItem('activeSessionId');
-      if (storedSessionId) {
-        try {
-          await getSharedSession(storedSessionId);
-          return storedSessionId;
-        } catch {
-          localStorage.removeItem('activeSessionId');
+      if (requestedSessionId) {
+        const requestedSession = await getSharedSession(requestedSessionId);
+        if (requestedSession.session_type !== 'shared') {
+          throw new Error('That URL is not a shared workspace.');
         }
+        localStorage.setItem('activeSessionId', requestedSessionId);
+        return requestedSessionId;
       }
 
-      const mySessions = await getMySessions();
-      if (mySessions.length) {
-        localStorage.setItem('activeSessionId', mySessions[0].id);
-        return mySessions[0].id;
-      }
-
-      const created = await createSharedSession('My Expenses');
-      localStorage.setItem('activeSessionId', created.session_id);
-      return created.session_id;
+      // No invite/session query means Personal, regardless of the last active workspace.
+      localStorage.setItem('activeSessionId', personalSessionId);
+      return personalSessionId;
     })().catch((error) => {
       initialSessionPromise = null;
       throw error;
@@ -86,6 +95,7 @@ function resolveInitialSessionId() {
 
 function App() {
   const [session, setSession] = useState(null);
+  const [availableSessions, setAvailableSessions] = useState([]);
   const [roommates, setRoommates] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -118,6 +128,9 @@ function App() {
   const activateSession = useCallback(async (sessionId) => {
     const selectedSession = await getSharedSession(sessionId);
     localStorage.setItem('activeSessionId', selectedSession.id);
+    if (selectedSession.session_type === 'personal') {
+      localStorage.setItem('personalSessionId', selectedSession.id);
+    }
     setSession(selectedSession);
     await loadSessionData(selectedSession.id);
     return selectedSession;
@@ -125,6 +138,22 @@ function App() {
 
   const isRealtimeEnabled =
     import.meta.env.VITE_ENABLE_REALTIME_DB_SYNC === 'true';
+
+  useEffect(() => {
+    if (!roommates.length) {
+      setPaidBy('');
+      return;
+    }
+
+    // Ensure the selected payer belongs to the active session.
+    const selectedPayerExists = roommates.some(
+      (roommate) => roommate.id === paidBy
+    );
+
+    if (!selectedPayerExists) {
+      setPaidBy(roommates[0].id);
+    }
+  }, [roommates, paidBy]);
 
   useEffect(() => {
     // Realtime disabled: rely on manual Refresh.
@@ -185,6 +214,12 @@ function App() {
   }, [session?.id, loadSessionData, isRealtimeEnabled]);
 
 
+  const loadAvailableSessions = useCallback(async () => {
+    const rows = await getMySessions();
+    setAvailableSessions(rows);
+    return rows;
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -193,7 +228,10 @@ function App() {
       setAppError('');
       try {
         const sessionId = await resolveInitialSessionId();
-        if (!cancelled) await activateSession(sessionId);
+        if (!cancelled) {
+          await activateSession(sessionId);
+          await loadAvailableSessions();
+        }
       } catch (error) {
         console.error('App initialization failed:', error);
         if (!cancelled) setAppError(error.message || 'Unable to load your shared expenses.');
@@ -204,7 +242,7 @@ function App() {
 
     initialize();
     return () => { cancelled = true; };
-  }, [activateSession]);
+  }, [activateSession, loadAvailableSessions]);
 
   const refreshData = async () => {
     if (!session) return;
@@ -215,6 +253,52 @@ function App() {
     } catch (error) {
       console.error(error);
       setAppError(error.message || 'Refresh failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const switchSession = async (sessionId) => {
+    if (!sessionId || sessionId === session?.id) return;
+    setBusy(true);
+    setAppError('');
+    try {
+      const selected = await activateSession(sessionId);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      if (selected.session_type === 'personal') {
+        url.searchParams.delete('session');
+      } else {
+        url.searchParams.set('session', selected.id);
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch (error) {
+      setAppError(error.message || 'Could not switch workspace.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createNewSharedSession = async () => {
+    const title = window.prompt('Enter a name for your shared group:');
+    if (!title || !title.trim()) return;
+
+    setBusy(true);
+    setAppError('');
+    try {
+      const created = await createSharedSession(title.trim());
+      const newSessionId = created?.session_id || created?.id;
+      if (!newSessionId) {
+        throw new Error('The group was created, but no session ID was returned. Refresh your sessions and try again.');
+      }
+      const selected = await activateSession(newSessionId);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('invite');
+      url.searchParams.set('session', selected.id);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      await loadAvailableSessions();
+    } catch (error) {
+      setAppError(error.message || 'Could not create shared group.');
     } finally {
       setBusy(false);
     }
@@ -337,7 +421,27 @@ function App() {
   const addExpense = async () => {
     const descValue = desc.trim();
     const amountValue = amount.trim();
-    if (!descValue || !amountValue || !paidBy) return;
+
+    if (!descValue) {
+      setAppError('Please enter an expense description.');
+      return;
+    }
+
+    if (!amountValue) {
+      setAppError('Please enter an expense amount.');
+      return;
+    }
+
+    if (!roommates.length) {
+      setAppError('Please add at least one roommate before creating an expense.');
+      setActiveTab('names');
+      return;
+    }
+
+    if (!paidBy) {
+      setAppError('Please select who paid for this expense.');
+      return;
+    }
 
     const parts = amountValue.split(/[,+]/).map((part) => part.trim()).filter(Boolean);
     if (!parts.every((part) => /^\d+(\.\d+)?$/.test(part))) {
@@ -505,8 +609,11 @@ function App() {
         {session && (
           <SessionBar
             session={session}
+            sessions={availableSessions}
             busy={busy}
             onRefresh={refreshData}
+            onSwitchSession={switchSession}
+            onCreateShared={createNewSharedSession}
           />
         )}
         {appError && (
