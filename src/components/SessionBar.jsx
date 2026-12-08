@@ -89,7 +89,7 @@ export default function SessionBar({
   };
 
   return (
-    <div className={`workspace-session-bar ${isPersonal ? 'workspace-session-personal' : 'workspace-session-shared'} my-4 flex items-center justify-between rounded-2xl border bg-white/90 shadow-sm`}>
+    <div className={`workspace-session-bar ${createGroupOpen ? 'workspace-session-modal-open' : ''} ${isPersonal ? 'workspace-session-personal' : 'workspace-session-shared'} my-4 flex items-center justify-between rounded-2xl border bg-white/90 shadow-sm`}>
       <div className="workspace-session-left">
         <div className={`workspace-mode-chip ${isPersonal ? 'workspace-personal' : 'workspace-shared'}`}>
           <WorkspaceIcon className="h-4 w-4" />
@@ -153,7 +153,7 @@ export default function SessionBar({
           }}
           disabled={busy}
           className="icon-tooltip workspace-icon-button workspace-action-button"
-          title="Create a shared group"
+          title={createGroupOpen ? undefined : 'Create a shared group'}
           aria-label="Create a shared group"
           data-tooltip="Create a shared group"
         >
@@ -198,7 +198,7 @@ export default function SessionBar({
           aria-label="Export people and expenses"
           data-tooltip="Export people and expenses"
         >
-          <Download className="h-4 w-4" />
+          <Upload className="h-4 w-4" />
           <span className="workspace-action-label">Export</span>
         </button>
         <button
@@ -210,7 +210,7 @@ export default function SessionBar({
           aria-label="Import people and expenses"
           data-tooltip="Import people and expenses"
         >
-          <Upload className="h-4 w-4" />
+          <Download className="h-4 w-4" />
           <span className="workspace-action-label">Import</span>
         </button>
         <input

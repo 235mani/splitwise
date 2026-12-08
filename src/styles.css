@@ -239,6 +239,11 @@ html.dark [class~="bg-white/90"] {
   background-color: #172033;
 }
 
+html.dark .scanner-Card .qr-code-paper {
+  border-color: #e2e8f0;
+  background-color: #fff;
+}
+
 html.dark [class~="bg-slate-50"],
 html.dark [class~="bg-slate-50/50"],
 html.dark [class~="bg-slate-50/60"],
@@ -603,6 +608,11 @@ html.dark .empty-state {
 .icon-tooltip:focus::after {
   opacity: 1;
   visibility: visible;
+}
+
+.workspace-session-modal-open .icon-tooltip::after {
+  opacity: 0;
+  visibility: hidden;
 }
 
 html.dark .workspace-switcher {
