@@ -279,6 +279,10 @@ html.dark [class~="text-slate-800"] {
   color: #f1f5f9;
 }
 
+html.dark .scanner-Card .section-title {
+  color: #f1f5f9b8;
+}
+
 html.dark [class~="text-slate-700"] { color: #cbd5e1; }
 html.dark [class~="text-slate-600"],
 html.dark [class~="text-slate-500"] { color: #a4b2c5; }
