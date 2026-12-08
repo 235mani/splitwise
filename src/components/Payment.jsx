@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2, QrCode, Scale, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, QrCode, Scale, X } from 'lucide-react';
 import QRCode from 'react-qr-code';
 
 const money = (value) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -31,6 +31,9 @@ export default function Payment({ summary, roommates, setActiveTab }) {
     if (!receiver?.upiId) return '';
     return `upi://pay?pa=${receiver.upiId}&pn=${encodeURIComponent(receiver.name)}&am=${amount.toFixed(2)}&cu=INR`;
   };
+  const selectedUpiLink = selectedPayment
+    ? generateUpiLink(selectedPayment.toId, selectedPayment.amount)
+    : '';
 
   return (
     <div className="space-y-6 animate-fade-in" >
@@ -75,10 +78,21 @@ export default function Payment({ summary, roommates, setActiveTab }) {
         <div  className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="UPI payment QR code" onClick={() => setSelectedPayment(null)}>
           <div className="scanner-Card w-full max-w-sm rounded-[26px] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <div><p className="section-kicker">Scan and pay</p><h3 className="section-title">UPI payment</h3></div>
+              <div><p className="section-kicker">Scan and pay</p>
+              <h3 className="section-title">UPI payment</h3></div>
               <button onClick={() => setSelectedPayment(null)} className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100" aria-label="Close QR code"><X className="h-5 w-5" /></button>
             </div>
-            <div className="mt-6 flex justify-center rounded-2xl border border-slate-100 bg-white p-5"><QRCode size={190} value={generateUpiLink(selectedPayment.toId, selectedPayment.amount)} /></div>
+            <div className="qr-code-paper mt-6 flex justify-center rounded-2xl border border-slate-100 bg-white p-5"><QRCode size={190} bgColor="#FFFFFF" fgColor="#000000" value={selectedUpiLink} /></div>
+            {selectedUpiLink && (
+              <a
+                href={selectedUpiLink}
+                className="btn-primary mt-5 w-full"
+                aria-label={`Open a UPI app to pay ${roommateMap[selectedPayment.toId]?.name}`}
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open UPI app
+              </a>
+            )}
             <div className="mt-5 text-center">
               <p className="text-sm text-slate-500">Pay {roommateMap[selectedPayment.toId]?.name}</p>
               <p className="mt-1 text-2xl font-semibold tracking-[-0.03em] text-ink">{money(selectedPayment.amount)}</p>
