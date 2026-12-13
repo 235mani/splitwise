@@ -759,7 +759,10 @@ function App() {
   };
 
   const handlers = useSwipeable({
-    onSwiped: ({ dir, deltaX, deltaY }) => {
+    onSwiped: ({ dir, deltaX, deltaY, event }) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, button, [contenteditable="true"]')) return;
+
       const horizontal = Math.abs(deltaX);
       const vertical = Math.abs(deltaY);
       if (horizontal < 50 || horizontal < vertical * 3) return;
