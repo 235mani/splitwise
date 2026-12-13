@@ -83,7 +83,11 @@ export default function ExpensePanel({
       if (!first.date) return second.date ? 1 : 0;
       if (!second.date) return -1;
       const order = first.date.localeCompare(second.date);
-      return sortDirection === 'asc' ? order : -order;
+      if (order !== 0) return sortDirection === 'asc' ? order : -order;
+      if (!first.createdAt || !second.createdAt) return 0;
+
+      const createdAtOrder = first.createdAt.localeCompare(second.createdAt);
+      return sortDirection === 'asc' ? createdAtOrder : -createdAtOrder;
     });
   }, [expenses, roommateMap, searchQuery, sortBy, sortDirection]);
 
