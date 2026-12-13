@@ -94,3 +94,96 @@ export function parseSessionImport(contents) {
 
   return { people, expenses };
 }
+
+export async function replaceSessionData({
+  imported,
+  fetchExisting,
+  createRoommate,
+  addRoommate,
+  addExpense,
+  removeExpense,
+  removeRoommate,
+  onProgress,
+  onRemovalStarted,
+  onRestored,
+  onRestoreFailed,
+}) {
+  const [existingRoommates, existingExpenses] = await fetchExisting();
+  const idsByName = new Map(
+    existingRoommates.map((roommate) => [
+      normalizeName(roommate.name),
+      roommate.id,
+    ])
+  );
+  const retainedRoommateIds = new Set();
+  let addedPeople = 0;
+  let addedExpenses = 0;
+
+  for (const person of imported.people) {
+    const key = normalizeName(person.name);
+    if (idsByName.has(key)) {
+      retainedRoommateIds.add(idsByName.get(key));
+      continue;
+    }
+
+    const saved = await addRoommate(createRoommate(person));
+    idsByName.set(key, saved.id);
+    addedPeople += 1;
+    onProgress?.({ addedPeople, addedExpenses });
+  }
+
+  for (const expense of imported.expenses) {
+    await addExpense({
+      desc: expense.desc,
+      amount: expense.amount,
+      date: expense.date,
+      paidBy: idsByName.get(normalizeName(expense.paidBy)),
+      splitAmong: expense.splitAmong.map((name) =>
+        idsByName.get(normalizeName(name))
+      ),
+    });
+    addedExpenses += 1;
+    onProgress?.({ addedPeople, addedExpenses });
+  }
+
+  onRemovalStarted?.();
+  try {
+    for (const expense of existingExpenses) {
+      await removeExpense(expense);
+    }
+    for (const roommate of existingRoommates) {
+      if (!retainedRoommateIds.has(roommate.id)) {
+        await removeRoommate(roommate);
+      }
+    }
+  } catch (error) {
+    try {
+      const [currentRoommates, currentExpenses] = await fetchExisting();
+      const currentRoommateIds = new Set(currentRoommates.map((roommate) => roommate.id));
+      for (const roommate of existingRoommates) {
+        if (!currentRoommateIds.has(roommate.id)) {
+          await addRoommate(roommate);
+        }
+      }
+
+      const currentExpenseIds = new Set(currentExpenses.map((expense) => expense.id));
+      for (const expense of existingExpenses) {
+        if (!currentExpenseIds.has(expense.id)) {
+          await addExpense({
+            desc: expense.desc,
+            amount: expense.amount,
+            date: expense.date,
+            paidBy: expense.paidBy,
+            splitAmong: expense.splitAmong,
+          });
+        }
+      }
+      onRestored?.();
+    } catch (restoreError) {
+      onRestoreFailed?.(restoreError);
+    }
+    throw error;
+  }
+
+  return { addedPeople, addedExpenses };
+}
