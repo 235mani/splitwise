@@ -10,6 +10,7 @@ const mapExpense = (expense) => ({
     (split) => split.roommate_id
   ),
   date: expense.expense_date || null,
+  createdAt: expense.created_at || null,
   version: expense.version,
 });
 

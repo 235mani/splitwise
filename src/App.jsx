@@ -41,6 +41,14 @@ const createRoommate = (name, mobile = '', upiId = '') => ({
   upiId,
 });
 
+const getTodayDate = () => {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 let initialSessionPromise = null;
 
 // URL controls the initial workspace:
@@ -132,7 +140,7 @@ function App() {
   const [roommateInput, setRoommateInput] = useState({ name: '', mobile: '', upiId: '' });
   const [desc, setDesc] = useState('');
   const [amount, setAmount] = useState('');
-  const [expenseDate, setExpenseDate] = useState('');
+  const [expenseDate, setExpenseDate] = useState(getTodayDate);
   const [paidBy, setPaidBy] = useState('');
   const [activeTab, setActiveTab] = useState('names');
   const [showTransactions, setShowTransactions] = useState(false);
@@ -434,7 +442,7 @@ function App() {
               setEditingExpenseId(null);
               setDesc('');
               setAmount('');
-              setExpenseDate('');
+              setExpenseDate(getTodayDate());
               setPaidBy('');
               setSplitAmong([]);
             },
@@ -614,7 +622,7 @@ function App() {
   const resetExpenseForm = () => {
     setDesc('');
     setAmount('');
-    setExpenseDate('');
+    setExpenseDate(getTodayDate());
     setPaidBy(roommates[0]?.id || '');
     setSplitAmong(roommates.map((roommate) => ({
       id: roommate.id, name: roommate.name, checked: true,
