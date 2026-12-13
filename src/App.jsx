@@ -19,7 +19,7 @@ import {
   joinSharedSession,
   getOrCreatePersonalSession,
 } from './services/sessionService';
-import { createSessionExport, parseSessionImport } from './utils/sessionTransfer';
+import { createSessionExport, parseSessionImport, replaceSessionData } from './utils/sessionTransfer';
 import {
   getRoommates,
   addRoommate as saveRoommate,
@@ -399,48 +399,70 @@ function App() {
     }
 
     setConfirm({
-      title: 'Import people and expenses?',
-      message: `Import ${imported.people.length} people and ${imported.expenses.length} expenses into "${session.title}"? People with matching names will be reused. Expenses will be added without replacing existing data.`,
+      title: 'Replace people and expenses?',
+      message: `This will replace the people and expenses in "${session.title}" with ${imported.people.length} people and ${imported.expenses.length} expenses from the file. Existing data will be kept until the file is fully imported. If importing fails, existing data will remain.`,
       onYes: async () => {
         setBusy(true);
         let addedPeople = 0;
         let addedExpenses = 0;
+        let oldDataRemovalStarted = false;
+        let oldDataRemovalCompleted = false;
+        let oldDataRestored = false;
         try {
-          const idsByName = new Map(
-            roommates.map((roommate) => [roommate.name.trim().toLocaleLowerCase(), roommate.id])
-          );
-          for (const person of imported.people) {
-            const key = person.name.trim().toLocaleLowerCase();
-            if (idsByName.has(key)) continue;
-            const saved = await runWithApiLoader(() =>
-              saveRoommate(session.id, createRoommate(person.name, person.mobile, person.upiId))
-            );
-            idsByName.set(key, saved.id);
-            addedPeople += 1;
-          }
+          const result = await replaceSessionData({
+            imported,
+            fetchExisting: () => runWithApiLoader(() => Promise.all([
+              getRoommates(session.id),
+              getExpenses(session.id),
+            ])),
+            createRoommate: (person) =>
+              createRoommate(person.name, person.mobile, person.upiId),
+            addRoommate: (roommate) =>
+              runWithApiLoader(() => saveRoommate(session.id, roommate)),
+            addExpense: (expense) =>
+              runWithApiLoader(() => saveExpense(session.id, expense)),
+            removeExpense: (expense) =>
+              runWithApiLoader(() => removeExpenseFromDb(session.id, expense)),
+            removeRoommate: (roommate) =>
+              runWithApiLoader(() => removeRoommateFromDb(session.id, roommate.id)),
+            onProgress: (progress) => {
+              addedPeople = progress.addedPeople;
+              addedExpenses = progress.addedExpenses;
+            },
+            onRemovalStarted: () => {
+              oldDataRemovalStarted = true;
+              setEditingExpenseId(null);
+              setDesc('');
+              setAmount('');
+              setExpenseDate('');
+              setPaidBy('');
+              setSplitAmong([]);
+            },
+            onRestored: () => {
+              oldDataRestored = true;
+            },
+            onRestoreFailed: (restoreError) => {
+              console.error('Restoring previous workspace data failed:', restoreError);
+            },
+          });
+          oldDataRemovalCompleted = true;
 
-          for (const expense of imported.expenses) {
-            await runWithApiLoader(() => saveExpense(session.id, {
-              desc: expense.desc,
-              amount: expense.amount,
-              date: expense.date,
-              paidBy: idsByName.get(expense.paidBy.trim().toLocaleLowerCase()),
-              splitAmong: expense.splitAmong.map(
-                (name) => idsByName.get(name.trim().toLocaleLowerCase())
-              ),
-            }));
-            addedExpenses += 1;
-          }
           await loadSessionData(session.id);
           setConfirm({
             title: 'Import complete',
-            message: `Added ${addedPeople} people and ${addedExpenses} expenses.`,
+            message: `Replaced existing data with ${imported.people.length} people and ${result.addedExpenses} expenses.`,
             singleButton: true,
           });
         } catch (error) {
           console.error('Import failed:', error);
           setAppError(
-            `Import stopped after adding ${addedPeople} people and ${addedExpenses} expenses. Some data may already have been imported. ${error.message || ''}`
+            !oldDataRemovalStarted
+              ? `Import failed before existing data was cleared. Existing data was preserved. ${addedPeople} people and ${addedExpenses} expenses from the file may already have been added. ${error.message || ''}`
+              : !oldDataRemovalCompleted
+                ? oldDataRestored
+                  ? `The replacement did not finish. Previous data was restored; imported records may also remain, so review the workspace before retrying. ${error.message || ''}`
+                  : `The replacement did not finish, and previous data could not be fully restored. Please refresh and review the workspace. ${error.message || ''}`
+                : `The replacement completed, but refreshing the workspace failed. The imported data is intact. ${error.message || ''}`
           );
           try {
             await loadSessionData(session.id);
