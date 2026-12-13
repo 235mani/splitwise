@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Edit2Icon, TrashIcon, UserRound, UsersRound } from 'lucide-react';
+import { ArrowDown, ArrowUp, Edit2Icon, Search, TrashIcon, UserRound, UsersRound } from 'lucide-react';
 import { getBadgeColor, getTextColor } from '../utils/colors';
 
 
@@ -50,6 +50,7 @@ export default function ExpensePanel({
   session,
 }) {
   const descriptionInputRef = useRef(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('default');
   const [sortDirection, setSortDirection] = useState('desc');
   const isPersonal = session?.session_type === 'personal';
@@ -64,9 +65,14 @@ export default function ExpensePanel({
     [roommates]
   );
   const sortedExpenses = useMemo(() => {
-    if (sortBy === 'default') return expenses;
+    const query = searchQuery.trim().toLocaleLowerCase();
+    const matchingExpenses = query
+      ? expenses.filter((expense) => expense.desc.toLocaleLowerCase().includes(query))
+      : expenses;
 
-    return [...expenses].sort((first, second) => {
+    if (sortBy === 'default') return matchingExpenses;
+
+    return [...matchingExpenses].sort((first, second) => {
       if (sortBy === 'paidBy') {
         const firstPayer = roommateMap[first.paidBy]?.name ?? 'Unknown';
         const secondPayer = roommateMap[second.paidBy]?.name ?? 'Unknown';
@@ -79,7 +85,7 @@ export default function ExpensePanel({
       const order = first.date.localeCompare(second.date);
       return sortDirection === 'asc' ? order : -order;
     });
-  }, [expenses, roommateMap, sortBy, sortDirection]);
+  }, [expenses, roommateMap, searchQuery, sortBy, sortDirection]);
 
   const chooseSort = (nextSort) => {
     if (nextSort === 'default') {
@@ -269,43 +275,58 @@ export default function ExpensePanel({
             </button>
           </div>
           <span className="expense-count-badge rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-700">
-            {expenses.length}
+            {searchQuery.trim() ? `${sortedExpenses.length} of ${expenses.length}` : expenses.length}
           </span>
         </div>
 
-        <div className="mb-3 flex flex-wrap items-center justify-end gap-2 px-1" role="group" aria-label="Sort expenses by">
-          <span className="text-xs font-medium text-slate-600">Sort by</span>
-          {[
-            { value: 'default', label: 'Default' },
-            { value: 'date', label: 'Date' },
-            { value: 'paidBy', label: 'Paid by' },
-          ].map(({ value, label }) => {
-            const active = sortBy === value;
-            const DirectionIcon = sortDirection === 'asc' ? ArrowUp : ArrowDown;
-            const directionLabel = value === 'date'
-              ? (sortDirection === 'asc' ? 'oldest first' : 'newest first')
-              : (sortDirection === 'asc' ? 'A to Z' : 'Z to A');
+        {expenses.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-2 px-1">
+            <label className="relative min-w-[12rem] flex-1 sm:flex-none">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                className="input-premium py-2 pl-9 text-sm"
+                placeholder="Search expenses..."
+                aria-label="Search expenses by description"
+              />
+            </label>
+            <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Sort expenses by">
+              <span className="text-xs font-medium text-slate-600">Sort by</span>
+              {[
+                { value: 'default', label: 'Default' },
+                { value: 'date', label: 'Date' },
+                { value: 'paidBy', label: 'Paid by' },
+              ].map(({ value, label }) => {
+                const active = sortBy === value;
+                const DirectionIcon = sortDirection === 'asc' ? ArrowUp : ArrowDown;
+                const directionLabel = value === 'date'
+                  ? (sortDirection === 'asc' ? 'oldest first' : 'newest first')
+                  : (sortDirection === 'asc' ? 'A to Z' : 'Z to A');
 
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={active}
-                aria-label={value === 'default' ? 'Default order' : `Sort by ${label}, ${directionLabel}`}
-                title={value === 'default' ? 'Restore default order' : `Sort ${directionLabel}`}
-                onClick={() => chooseSort(value)}
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'border-violet-300 bg-violet-100 text-violet-800'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-violet-200 hover:bg-violet-50'
-                }`}
-              >
-                {label}
-                {active && value !== 'default' && <DirectionIcon aria-hidden="true" className="h-3.5 w-3.5" />}
-              </button>
-            );
-          })}
-        </div>
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={value === 'default' ? 'Default order' : `Sort by ${label}, ${directionLabel}`}
+                    title={value === 'default' ? 'Restore default order' : `Sort ${directionLabel}`}
+                    onClick={() => chooseSort(value)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? 'border-violet-300 bg-violet-100 text-violet-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-violet-200 hover:bg-violet-50'
+                    }`}
+                  >
+                    {label}
+                    {active && value !== 'default' && <DirectionIcon aria-hidden="true" className="h-3.5 w-3.5" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="space-y-3 flex-1 overflow-y-auto">
           {sortedExpenses.length ? (
@@ -393,7 +414,9 @@ export default function ExpensePanel({
             })
           ) : (
             <div className="text-center py-12 text-slate-400">
-              <p className="text-sm">No expenses yet</p>
+              <p className="text-sm">
+                {expenses.length ? 'No expenses match your search' : 'No expenses yet'}
+              </p>
             </div>
           )}
         </div>
