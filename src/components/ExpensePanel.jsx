@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { Edit2Icon, TrashIcon, UserRound, UsersRound } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Edit2Icon, TrashIcon, UserRound, UsersRound } from 'lucide-react';
 import { getBadgeColor, getTextColor } from '../utils/colors';
 
 
@@ -50,14 +50,51 @@ export default function ExpensePanel({
   session,
 }) {
   const descriptionInputRef = useRef(null);
+  const [sortBy, setSortBy] = useState('default');
+  const [sortDirection, setSortDirection] = useState('desc');
   const isPersonal = session?.session_type === 'personal';
   const WorkspaceIcon = isPersonal ? UserRound : UsersRound;
-  const roommateMap = Object.fromEntries(
-    roommates.map((roommate) => [
-      roommate.id,
-      roommate,
-    ])
+  const roommateMap = useMemo(
+    () => Object.fromEntries(
+      roommates.map((roommate) => [
+        roommate.id,
+        roommate,
+      ])
+    ),
+    [roommates]
   );
+  const sortedExpenses = useMemo(() => {
+    if (sortBy === 'default') return expenses;
+
+    return [...expenses].sort((first, second) => {
+      if (sortBy === 'paidBy') {
+        const firstPayer = roommateMap[first.paidBy]?.name ?? 'Unknown';
+        const secondPayer = roommateMap[second.paidBy]?.name ?? 'Unknown';
+        const order = firstPayer.localeCompare(secondPayer);
+        return sortDirection === 'asc' ? order : -order;
+      }
+
+      if (!first.date) return second.date ? 1 : 0;
+      if (!second.date) return -1;
+      const order = first.date.localeCompare(second.date);
+      return sortDirection === 'asc' ? order : -order;
+    });
+  }, [expenses, roommateMap, sortBy, sortDirection]);
+
+  const chooseSort = (nextSort) => {
+    if (nextSort === 'default') {
+      setSortBy('default');
+      return;
+    }
+
+    if (sortBy === nextSort) {
+      setSortDirection((current) => current === 'asc' ? 'desc' : 'asc');
+      return;
+    }
+
+    setSortBy(nextSort);
+    setSortDirection(nextSort === 'date' ? 'desc' : 'asc');
+  };
 
   useEffect(() => {
     if (editingExpenseId && descriptionInputRef.current) {
@@ -236,9 +273,43 @@ export default function ExpensePanel({
           </span>
         </div>
 
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-2 px-1" role="group" aria-label="Sort expenses by">
+          <span className="text-xs font-medium text-slate-600">Sort by</span>
+          {[
+            { value: 'default', label: 'Default' },
+            { value: 'date', label: 'Date' },
+            { value: 'paidBy', label: 'Paid by' },
+          ].map(({ value, label }) => {
+            const active = sortBy === value;
+            const DirectionIcon = sortDirection === 'asc' ? ArrowUp : ArrowDown;
+            const directionLabel = value === 'date'
+              ? (sortDirection === 'asc' ? 'oldest first' : 'newest first')
+              : (sortDirection === 'asc' ? 'A to Z' : 'Z to A');
+
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                aria-label={value === 'default' ? 'Default order' : `Sort by ${label}, ${directionLabel}`}
+                title={value === 'default' ? 'Restore default order' : `Sort ${directionLabel}`}
+                onClick={() => chooseSort(value)}
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? 'border-violet-300 bg-violet-100 text-violet-800'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-violet-200 hover:bg-violet-50'
+                }`}
+              >
+                {label}
+                {active && value !== 'default' && <DirectionIcon aria-hidden="true" className="h-3.5 w-3.5" />}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="space-y-3 flex-1 overflow-y-auto">
-          {expenses.length ? (
-            expenses.map((e) => {
+          {sortedExpenses.length ? (
+            sortedExpenses.map((e) => {
               const payer = roommateMap[e.paidBy];
               const payerIdx = roommates.findIndex((r) => r.id === e.paidBy);
               const payerBg = getBadgeColor(
